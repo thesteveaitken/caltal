@@ -48,7 +48,7 @@ const fmtMD = d => { const [, mo, da] = d.split('-'); return `${Number(mo)}/${da
 
 const isYear = () => trendDays === 'year';
 const thisYear = () => Number(todayStr().slice(0, 4));
-const YEAR_CARDS = ['cal', 'wt', 'pro', 'flu'];
+const YEAR_CARDS = ['cal', 'wt', 'pro', 'flu', 'cf'];
 // A week on the Year view counts fully only with this many logged days; fewer and its bar is pale.
 const THIN_WEEK_DAYS = 3;
 
@@ -240,7 +240,7 @@ function trendCardShell(cfg) {
 
 // Which renderer draws a card. Alcohol is by day on the 7-day view and a calendar on the 4-week view.
 function trendCardKind(cfg) {
-  if (isYear() && !cfg.kind && !cfg.stack) return 'goalYear';
+  if (isYear() && !cfg.kind) return cfg.stack ? 'stackYear' : 'goalYear';
   if (cfg.kind === 'alcohol') return trendDays === 7 ? 'alcDay' : 'alcCal';
   return cfg.kind || (cfg.stack ? 'stack' : 'goal');
 }
@@ -433,24 +433,29 @@ function renderGoalCard({ cfg, goal, days, today, chart, ro, stats }) {
 // Year view of a goal chart: one bar per week, the average a day over its logged days (today left out).
 // A week with fewer than THIN_WEEK_DAYS logged days is pale; the current week is a dashed outline.
 // Past weeks are judged against today's goal (goals have no history).
-function renderGoalYear({ cfg, goal, weeks, today, chart, ro, stats, foot }) {
-  const div = cfg.div || 1;
-  const ws = weeks.map(w => {
-    const vals = [];
-    let m = 0; // days of the week before today
+// Each Year week's tracked days before today: { logged (dates), vals (dayVal of each), m (days before today),
+// avg, live (the current week), thin (finished, under THIN_WEEK_DAYS logged) }.
+function yearWeekStats(cfg, weeks, today) {
+  return weeks.map(w => {
+    const logged = [], vals = [];
+    let m = 0;
     for (let k = 0; k < 7; k++) {
       const d = addDays(w, k);
       if (d >= today) break;
       m++;
       const v = dayVal(cfg, d);
-      if (v !== null) vals.push(v);
+      if (v !== null) { logged.push(d); vals.push(v); }
     }
-    return { vals, m, avg: mean(vals) };
-  });
-  const items = weeks.map((w, i) => {
     const live = addDays(w, 6) >= today;
-    return { id: w, val: ws[i].avg === null ? null : ws[i].avg / div, live, thin: !live && ws[i].vals.length < THIN_WEEK_DAYS };
+    return { logged, vals, m, avg: mean(vals), live, thin: !live && vals.length < THIN_WEEK_DAYS };
   });
+}
+const thinFoot = items => items.some(i => i.thin && i.val !== null) ? `Pale: fewer than ${THIN_WEEK_DAYS} days logged that week.` : '';
+
+function renderGoalYear({ cfg, goal, weeks, today, chart, ro, stats, foot }) {
+  const div = cfg.div || 1;
+  const ws = yearWeekStats(cfg, weeks, today);
+  const items = weeks.map((w, i) => ({ id: w, val: ws[i].avg === null ? null : ws[i].avg / div, live: ws[i].live, thin: ws[i].thin }));
   drawTrendChart(chart, { ...cfg, avg: false }, items, goal ? goal / div : null);
   const met = v => cfg.dir === 'ceil' ? v <= goal : v >= goal;
   const si = weeks.indexOf(trendSel), pi = si >= 0 ? si : weeks.length - 1;
@@ -462,11 +467,26 @@ function renderGoalYear({ cfg, goal, weeks, today, chart, ro, stats, foot }) {
   const since = trendFirstDate && trendFirstDate > weeks[0] ? ` since ${monthYear(trendFirstDate)}` : '';
   stats.innerHTML = statTile(avg === null ? '—' : fmtV(cfg, avg), 'avg a day' + since) +
     (goal ? statTile(all.length ? Math.round(100 * all.filter(met).length / all.length) + '%' : '—', cfg.tile) : '');
-  foot.textContent = items.some(i => i.thin && i.val !== null) ? `Pale: fewer than ${THIN_WEEK_DAYS} days logged that week.` : '';
+  foot.textContent = thinFoot(items);
+}
+
+// Year view of carbs and fat: stacked weekly averages a day over the logged days, pale when thinly logged.
+function renderStackYear({ cfg, weeks, today, chart, ro, stats, foot }) {
+  const ws = yearWeekStats(cfg, weeks, today);
+  const partsOf = s => s.logged.length ? cfg.stack.map(([k]) => mean(s.logged.map(d => trendRows.get(d)[k]))) : null;
+  const items = weeks.map((w, i) => ({ id: w, val: ws[i].avg, parts: partsOf(ws[i]), live: ws[i].live, thin: ws[i].thin }));
+  drawTrendChart(chart, cfg, items, null);
+  const si = weeks.indexOf(trendSel), pi = si >= 0 ? si : weeks.length - 1, it = items[pi], s = ws[pi];
+  const what = it.parts ? cfg.stack.map(([, , lab], j) => `${lab} ${fmtNum(it.parts[j])} g`).join(' · ') + ` a day · ${s.vals.length}/${s.m} logged`
+    : s.m ? 'no entries' : 'no full days yet';
+  setReadout(ro, `<b>${weekLabel(weeks[pi], today)}</b> · ${what}`, si < 0);
+  const days = ws.flatMap(s => s.logged);
+  stats.innerHTML = cfg.stack.map(([k, , lab]) => statTile(days.length ? fmtNum(mean(days.map(d => trendRows.get(d)[k]))) + ' g' : '—', `${lab.toLowerCase()}, avg a day`)).join('');
+  foot.textContent = thinFoot(items);
 }
 
 const TREND_RENDERERS = {
-  goalYear: renderGoalYear,
+  goalYear: renderGoalYear, stackYear: renderStackYear,
   alcDay: renderAlcoholByDay, alcCal: renderAlcoholCalendar, weight: renderWeightCard,
   dots: renderCreatineCard, stack: renderStackCard, goal: renderGoalCard,
 };
@@ -554,7 +574,7 @@ function drawTrendChart(el, cfg, items, goal) {
       it.parts.forEach((pv, j) => {
         const ph2 = h * pv / tot;
         yy -= ph2;
-        g += `<rect class="${cfg.stack[j][1]}" opacity="${it.live ? 0.45 : 1}" x="${x}" y="${yy}" width="${bw}" height="${Math.max(0, ph2)}" rx="2"/>`;
+        g += `<rect class="${cfg.stack[j][1]}" opacity="${it.live ? 0.45 : it.thin ? 0.35 : 1}" x="${x}" y="${yy}" width="${bw}" height="${Math.max(0, ph2)}" rx="2"/>`;
       });
       if (isSel) g += `<rect class="tb-selring" x="${x}" y="${y(it.val)}" width="${bw}" height="${h}" rx="2"/>`;
       return;
