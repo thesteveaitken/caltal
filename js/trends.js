@@ -48,7 +48,7 @@ const fmtMD = d => { const [, mo, da] = d.split('-'); return `${Number(mo)}/${da
 
 const isYear = () => trendDays === 'year';
 const thisYear = () => Number(todayStr().slice(0, 4));
-const YEAR_CARDS = ['cal', 'wt', 'pro', 'flu', 'cf'];
+const YEAR_CARDS = ['cal', 'wt', 'pro', 'flu', 'cf', 'cr'];
 // A week on the Year view counts fully only with this many logged days; fewer and its bar is pale.
 const THIN_WEEK_DAYS = 3;
 
@@ -241,6 +241,7 @@ function trendCardShell(cfg) {
 // Which renderer draws a card. Alcohol is by day on the 7-day view and a calendar on the 4-week view.
 function trendCardKind(cfg) {
   if (isYear() && !cfg.kind) return cfg.stack ? 'stackYear' : 'goalYear';
+  if (isYear() && cfg.kind === 'dots') return 'dotsYear';
   if (cfg.kind === 'alcohol') return trendDays === 7 ? 'alcDay' : 'alcCal';
   return cfg.kind || (cfg.stack ? 'stack' : 'goal');
 }
@@ -394,6 +395,26 @@ function renderCreatineCard({ card, cfg, goal, days, today, chart, ro, stats }) 
   ro.innerHTML = ''; stats.innerHTML = '';
 }
 
+// Year view of creatine: a grid like GitHub's activity chart, a column per week and a row per weekday
+// (Monday first). Amber = at goal, half amber = some, pale = a tracked day missed, blank = not tracked
+// (before the first creatine, or nothing logged) or the future. A tap picks a week (cells are too small
+// for a day). Tiles: share of tracked days at goal, the current streak (last 52 weeks only) and the window's longest.
+function renderCreatineYear({ card, cfg, goal, weeks, today, chart, ro, stats }) {
+  const val = d => (trendCreatineStart && d >= trendCreatineStart && d <= today) ? dayVal(cfg, d) : null;
+  const grid = weeks.map(w => [0, 1, 2, 3, 4, 5, 6].map(k => { const d = addDays(w, k); return { d, v: val(d) }; }));
+  drawCreatineGrid(chart, cfg, weeks, grid, goal, today);
+  card.querySelector('.trend-legend').textContent = `goal ${fmtV(cfg, goal)}`;
+  const done = grid.flat().filter(c => c.v !== null && c.d < today);
+  let longest = 0, run = 0;
+  grid.flat().forEach(c => { if (c.d > today) return; run = c.v !== null && c.v >= goal ? run + 1 : (c.d === today ? run : 0); longest = Math.max(longest, run); });
+  stats.innerHTML = !trendCreatineStart ? '' : statTile(done.length ? Math.round(100 * done.filter(c => c.v >= goal).length / done.length) + '%' : '—', 'days at goal') +
+    (trendYear === null ? statTile(String(creatineStreak), 'in a row now') : '') + statTile(String(longest), 'longest run');
+  const si = weeks.indexOf(trendSel), pi = si >= 0 ? si : weeks.length - 1;
+  const wk = grid[pi].filter(c => c.v !== null && (c.d < today || c.v >= goal));
+  setReadout(ro, !trendCreatineStart ? 'No creatine logged yet'
+    : `<b>${weekLabel(weeks[pi], today)}</b> · ${wk.length ? `${wk.filter(c => c.v >= goal).length} of ${wk.length} days at goal` : 'not tracked'}`, si < 0);
+}
+
 // Carbs and fat: stacked bars, no goal.
 function renderStackCard({ cfg, days, today, chart, ro, stats }) {
   const parts = days.map(d => (dayVal(cfg, d) === null ? null : cfg.stack.map(([k]) => trendRows.get(d)[k])));
@@ -486,7 +507,7 @@ function renderStackYear({ cfg, weeks, today, chart, ro, stats, foot }) {
 }
 
 const TREND_RENDERERS = {
-  goalYear: renderGoalYear, stackYear: renderStackYear,
+  goalYear: renderGoalYear, stackYear: renderStackYear, dotsYear: renderCreatineYear,
   alcDay: renderAlcoholByDay, alcCal: renderAlcoholCalendar, weight: renderWeightCard,
   dots: renderCreatineCard, stack: renderStackCard, goal: renderGoalCard,
 };
@@ -691,6 +712,27 @@ function drawDotStrip(el, cfg, days, vals, goal, today) {
       }
     }
   }
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${cfg.title}">${g}</svg>`;
+}
+
+// Creatine on the Year view: weeks as columns, Monday-first weekdays as rows, M / W / F labels on the left,
+// month labels under, and a ring round the selected week.
+function drawCreatineGrid(el, cfg, weeks, grid, goal, today) {
+  const W = Math.max(240, el.clientWidth || 320), labW = 14, n = weeks.length;
+  const slot = (W - labW) / n, cell = Math.max(2, slot - 1), top = 2, H = top + slot * 7 + 18;
+  const cx = i => labW + slot * i + slot / 2;
+  let g = '';
+  ['M', 'W', 'F'].forEach((l, j) => { g += `<text class="t-ax" x="0" y="${top + slot * (j * 2) + slot / 2 + 3.5}">${l}</text>`; });
+  grid.forEach((col, i) => col.forEach((c, k) => {
+    if (c.v === null) return;
+    const x = labW + slot * i, y = top + slot * k;
+    const fill = c.v >= goal ? 'fill="var(--creatine)"' : c.v > 0 ? 'fill="var(--creatine)" opacity="0.5"' : c.d === today ? '' : 'fill="var(--miss)"';
+    if (fill) g += `<rect x="${x}" y="${y}" width="${cell}" height="${cell}" rx="1" ${fill}/>`;
+  }));
+  const si = weeks.indexOf(trendSel);
+  if (si >= 0) g += `<rect class="tb-selring" x="${labW + slot * si - 1}" y="${top - 1}" width="${cell + 2}" height="${slot * 7 + 1}" rx="2"/>`;
+  g += monthAxis(weeks.map(id => ({ id })), cx, null, H, 0);
+  weeks.forEach((w, i) => { g += `<rect class="tb-hit" data-date="${w}" x="${labW + slot * i}" y="0" width="${slot}" height="${H}"/>`; });
   el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${cfg.title}">${g}</svg>`;
 }
 
