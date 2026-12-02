@@ -192,16 +192,19 @@ function renderTrends() {
   const box = $('trendCards');
   box.innerHTML = cards.map(trendCardShell).join('');
 
-  box.querySelectorAll('.trend-card').forEach(card => {
-    const cfg = TREND_CARDS.find(c => c.id === card.dataset.card);
-    TREND_RENDERERS[trendCardKind(cfg)]({
-      card, cfg, days, weeks, today,
-      goal: cfg.goalKey ? (goals[cfg.goalKey] || null) : null,
-      chart: card.querySelector('.trend-chart'),
-      ro: card.querySelector('.trend-readout'),
-      stats: card.querySelector('.trend-stats'),
-      foot: card.querySelector('.trend-foot'),
-    });
+  box.querySelectorAll('.trend-card').forEach(renderTrendCard);
+}
+
+// Fill one card (its shell already in place) for the current window and selection.
+function renderTrendCard(card) {
+  const cfg = TREND_CARDS.find(c => c.id === card.dataset.card);
+  TREND_RENDERERS[trendCardKind(cfg)]({
+    card, cfg, days: trendWindow(), weeks: isYear() ? yearWeeks() : null, today: todayStr(),
+    goal: cfg.goalKey ? (goals[cfg.goalKey] || null) : null,
+    chart: card.querySelector('.trend-chart'),
+    ro: card.querySelector('.trend-readout'),
+    stats: card.querySelector('.trend-stats'),
+    foot: card.querySelector('.trend-foot'),
   });
 }
 
@@ -337,6 +340,23 @@ function renderWeightCard({ cfg, days, weeks, today, chart, ro, stats, foot }) {
   const latest = latestWeight ? kgTo(latestWeight.weight_kg, u) : null;
   const sign = v => (v > 0.05 ? '+' : v < -0.05 ? '−' : '±') + Math.abs(v).toFixed(1);
   const tiles = [];
+  if (weeks) {
+    // Year: how far and how fast, along the 4-week line; distance to goal only on the last 52 weeks.
+    const a = withAvg[0], b = withAvg[withAvg.length - 1];
+    if (withAvg.length >= 2) {
+      const since = a.id > weeks[0] && a.id > weeks[4] ? ` since ${monthYear(a.id)}` : '';
+      const wks = (dayNum(b.id) - dayNum(a.id)) / 7;
+      tiles.push(statTile(sign(b.avg - a.avg), `${wUnit(u)} change${since}`));
+      tiles.push(statTile(sign((b.avg - a.avg) / wks), `${wUnit(u)} a week`));
+    }
+    if (trendYear === null && b && goalV) {
+      const gap = Math.abs(b.avg - goalV);
+      tiles.push(statTile(gap < 0.05 ? 'At goal' : gap.toFixed(1), gap < 0.05 ? 'nice work' : `${wUnit(u)} to goal`));
+    }
+    stats.innerHTML = tiles.join('');
+    foot.textContent = items.some(i => i.val != null) ? '' : 'No weigh-ins in this window.';
+    return;
+  }
   if (latest != null) tiles.push(statTile(latest.toFixed(1), `latest, ${wUnit(u)}`));
   if (withAvg.length >= 2) tiles.push(statTile(sign(withAvg[withAvg.length - 1].avg - withAvg[0].avg), 'change in avg'));
   if (latest != null && goalV) tiles.push(statTile(Math.abs(latest - goalV) < 0.05 ? 'At goal' : Math.abs(latest - goalV).toFixed(1), Math.abs(latest - goalV) < 0.05 ? 'nice work' : `${wUnit(u)} to goal`));
@@ -691,6 +711,27 @@ $('trendCards').addEventListener('click', ev => {
   if (hit.dataset.wk) { trendSelWk = trendSelWk === hit.dataset.wk ? null : hit.dataset.wk; trendSel = null; }
   else { trendSel = trendSel === hit.dataset.date ? null : hit.dataset.date; trendSelWk = null; }
   renderTrends();
+});
+// Desktop hover: pointing at a bar, dot or week previews it in that card (readout and outline) as a tap
+// would; leaving the card puts back the pinned selection. Phones have only taps.
+const trendCanHover = matchMedia('(hover: hover) and (pointer: fine)');
+function previewTrendCard(card, date, wk) {
+  const key = `${date}|${wk}`;
+  if (card.dataset.hover === key) return;
+  card.dataset.hover = key;
+  const pinned = [trendSel, trendSelWk];
+  if (date || wk) { trendSel = date; trendSelWk = wk; }
+  renderTrendCard(card);
+  [trendSel, trendSelWk] = pinned;
+}
+$('trendCards').addEventListener('mouseover', ev => {
+  if (!trendCanHover.matches) return;
+  const hit = ev.target.closest('.tb-hit'), card = ev.target.closest('.trend-card');
+  if (hit && card) previewTrendCard(card, hit.dataset.date || null, hit.dataset.wk || null);
+});
+$('trendCards').addEventListener('mouseout', ev => {
+  const card = ev.target.closest('.trend-card');
+  if (card && card.dataset.hover && !card.contains(ev.relatedTarget)) { previewTrendCard(card, null, null); delete card.dataset.hover; }
 });
 document.querySelectorAll('#trendSeg button').forEach(b => b.addEventListener('click', () => {
   trendDays = b.dataset.days === 'year' ? 'year' : Number(b.dataset.days);
