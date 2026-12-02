@@ -38,10 +38,11 @@ function weightFilled(known, d) {
   const [d0, v0] = known[i - 1], [d1, v1] = known[i];
   return v0 + (v1 - v0) * (dayNum(d) - dayNum(d0)) / (dayNum(d1) - dayNum(d0));
 }
-function weightAvgOn(known, d) {
+// `span` days ending on d (7 by default; the Trends Year view uses 28).
+function weightAvgOn(known, d, span = 7) {
   if (!known.length || d > known[known.length - 1][0]) return null;
   const near = [];
-  for (let k = 0; k < 7; k++) { const v = weightFilled(known, addDays(d, -k)); if (v != null) near.push(v); }
+  for (let k = 0; k < span; k++) { const v = weightFilled(known, addDays(d, -k)); if (v != null) near.push(v); }
   return mean(near);
 }
 // Weigh-ins from `from` to `to`, plus the nearest one on each side so gaps at the edges can be filled.

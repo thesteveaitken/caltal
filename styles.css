@@ -490,7 +490,6 @@ header {
 .tb-fat { fill: var(--fat); }
 .tb-selring { fill: none; stroke: var(--text); stroke-width: 2; }
 .tb-thin { opacity: 0.35; }
-.tb-selband { fill: var(--text); opacity: 0.08; }
 .tb-alc { fill: var(--alcohol); }
 .t-alc-n { fill: var(--bg); font-size: 12px; font-weight: 700; font-family: var(--font-num); pointer-events: none; }
 .t-wk { fill: var(--text); font-size: 15px; font-weight: 700; font-family: var(--font-num); }

@@ -110,10 +110,10 @@ async function loadTrends() {
       .gte('date', from).lte('date', to).order('date'));
     if (req !== trendReq) return;
     trendRows = new Map(rows.map(r => [r.date, numeric(r)]));
-    // Weigh-ins, with 6 days before the window for the 7-day average, plus the nearest weigh-in on
+    // Weigh-ins, with 6 days before the window for the 7-day average (27 for the Year view's 4-week one), plus the nearest weigh-in on
     // each side of that range so gaps at the edges can be interpolated. A failure only empties the card.
     try {
-      const { inRange, edges } = await fetchWeightsAround(addDays(days[0], -6), days[days.length - 1]);
+      const { inRange, edges } = await fetchWeightsAround(addDays(days[0], isYear() ? -27 : -6), days[days.length - 1]);
       if (req !== trendReq) return;
       trendWeights = inRange;
       trendWeightEdges = edges;
@@ -210,7 +210,7 @@ function trendCardShell(cfg) {
   const goal = cfg.goalKey ? goals[cfg.goalKey] : null;
   let title = cfg.title, legend = '';
   if (cfg.stack) legend = cfg.stack.map(([k, , lab]) => `<span class="sw" style="background:var(--${k})"></span>${lab}`).join('');
-  else if (cfg.kind === 'weight') legend = ['line: 7-day avg', goals.weight_kg ? `goal ${fmtWeight(goals.weight_kg)}` : ''].filter(Boolean).join(' · ');
+  else if (cfg.kind === 'weight') legend = [isYear() ? 'dots: weekly avg · line: 4-week avg' : 'line: 7-day avg', goals.weight_kg ? `goal ${fmtWeight(goals.weight_kg)}` : ''].filter(Boolean).join(' · ');
   else if (cfg.kind === 'alcohol') legend = trendDays === 7 ? 'line: 7-day avg' : 'drinks a day · week total';
   else if (cfg.kind !== 'dots') {
     const g = !goal ? '' : cfg.dir === 'ceil' ? `limit ${fmtNum(goal)}` : `goal ${fmtV(cfg, goal)}`;
@@ -311,23 +311,27 @@ function renderAlcoholCalendar({ cfg, days, today, chart, ro, stats, foot }) {
 
 // Dots are weigh-ins. The line is the 7-day average (weightAvgOn: gaps filled by straight lines,
 // stops at the latest weigh-in).
-// On the Year view the dots and line are still by day, but a tap picks a week.
+// On the Year view a dot is a week's average of its real weigh-ins (none: no dot) and the line is the
+// 4-week average up to the week's last day (or its latest weigh-in, as the line stops there).
 function renderWeightCard({ cfg, days, weeks, today, chart, ro, stats, foot }) {
   const u = unitsNow();
   const known = [...trendWeightEdges, ...trendWeights].sort((a, b) => a[0] < b[0] ? -1 : 1);
-  const items = days.map(d => {
-    const kg = trendWeights.get(d);
-    const avg = weightAvgOn(known, d);
-    return { id: d, val: kg == null ? null : kgTo(kg, u), avg: avg == null ? null : kgTo(avg, u), live: d === today };
-  });
+  const lastKnown = known.length ? known[known.length - 1][0] : null;
+  const disp = kg => kg == null ? null : kgTo(kg, u);
+  const items = weeks ? weeks.map(w => {
+    const kgs = [];
+    for (let k = 0; k < 7; k++) { const kg = trendWeights.get(addDays(w, k)); if (kg != null) kgs.push(kg); }
+    const end = [addDays(w, 6), today, lastKnown || w].sort()[0];
+    return { id: w, val: disp(mean(kgs)), n: kgs.length, avg: end < w ? null : disp(weightAvgOn(known, end, 28)), live: addDays(w, 6) >= today };
+  }) : days.map(d => ({ id: d, val: disp(trendWeights.get(d)), avg: disp(weightAvgOn(known, d)), live: d === today }));
   const goalV = goals.weight_kg ? kgTo(goals.weight_kg, u) : null;
-  drawWeightChart(chart, cfg, items, goalV, wUnit(u), !!weeks);
-  const si = days.indexOf(trendSel);
+  drawWeightChart(chart, cfg, items, goalV, wUnit(u));
+  const si = items.findIndex(i => i.id === trendSel);
   const editLink = d => `<a data-weight="${d}">${trendWeights.has(d) ? 'Edit' : 'Add weight'} ›</a>`;
   if (weeks) {
-    const wk = si >= 0 ? items.slice(si, si + 7).map(i => i.val).filter(v => v != null) : [];
-    ro.innerHTML = si < 0 ? '' : `<b>${weekOfLabel(trendSel)}</b> · ${wk.length
-      ? `${mean(wk).toFixed(1)} ${wUnit(u)} avg · ${wk.length} weigh-in${wk.length === 1 ? '' : 's'}` : 'no weigh-ins'}`;
+    const it = items[si];
+    ro.innerHTML = si < 0 ? '' : `<b>${weekOfLabel(trendSel)}</b> · ${it.n
+      ? `${it.val.toFixed(1)} ${wUnit(u)} avg · ${it.n} weigh-in${it.n === 1 ? '' : 's'}` : 'no weigh-ins'}${it.avg != null ? ` · 4-week avg ${it.avg.toFixed(1)}` : ''}`;
   } else ro.innerHTML = si >= 0 ? `<b>${longDayLabel(trendSel)}</b> · ${items[si].val == null ? 'no weigh-in' : `${items[si].val.toFixed(1)} ${wUnit(u)}`}${items[si].avg != null ? ` · avg ${items[si].avg.toFixed(1)}` : ''}${editLink(trendSel)}` : '';
   const withAvg = items.filter(i => i.avg != null);
   const latest = latestWeight ? kgTo(latestWeight.weight_kg, u) : null;
@@ -557,8 +561,7 @@ function drawTrendChart(el, cfg, items, goal) {
 
 // Weight: its own scale (not from zero) so small changes show. Dots are weigh-ins, the line is the
 // 7-day average, and the goal is a dashed line when it is near enough to fit without flattening the data.
-// `weekly` (Year view): items are days starting on a Monday, and a tap picks a whole week, shown as a band.
-function drawWeightChart(el, cfg, items, goal, unit, weekly = false) {
+function drawWeightChart(el, cfg, items, goal, unit) {
   const W = Math.max(240, el.clientWidth || 320), H = 170;
   const m = { l: 34, r: 6, t: 10, b: 30 };
   const pw = W - m.l - m.r, ph = H - m.t - m.b;
@@ -580,22 +583,19 @@ function drawWeightChart(el, cfg, items, goal, unit, weekly = false) {
     g += `<text class="t-ax" x="${m.l - 6}" y="${y(v) + 3.5}" text-anchor="end">${+v.toFixed(1)}</text>`;
   }
   if (showGoal) g += `<line class="tg-line" x1="${m.l}" x2="${W - m.r}" y1="${y(goal)}" y2="${y(goal)}"/>`;
-  const selAt = weekly ? items.findIndex(it => it.id === trendSel) : -1;
-  if (selAt >= 0) g += `<rect class="tb-selband" x="${m.l + slot * selAt}" y="${m.t}" width="${slot * 7}" height="${ph}"/>`;
   // Average line, broken where there is no average.
   let seg = [];
   const flush = () => { if (seg.length > 1) g += `<polyline class="tw-line" points="${seg.join(' ')}"/>`; seg = []; };
   items.forEach((it, i) => { if (it.avg == null) flush(); else seg.push(`${cx(i)},${y(it.avg)}`); });
   flush();
-  const r = n > 31 ? 2.5 : n > 7 ? 3.5 : 5;
+  const r = n > 7 ? 3.5 : 5;
   items.forEach((it, i) => {
     if (it.val == null) return;
     g += `<circle class="tw-dot" cx="${cx(i)}" cy="${y(it.val)}" r="${r}"/>`;
-    if (!weekly && it.id === trendSel) g += `<circle class="tb-selring" cx="${cx(i)}" cy="${y(it.val)}" r="${r + 3.5}"/>`;
+    if (it.id === trendSel) g += `<circle class="tb-selring" cx="${cx(i)}" cy="${y(it.val)}" r="${r + 3.5}"/>`;
   });
   g += chartDayAxis(items, cx, trendSel, H, m.t + ph + 12);
-  const per = weekly ? 7 : 1;
-  for (let i = 0; i < n; i += per) g += `<rect class="tb-hit" data-date="${items[i].id}" x="${m.l + slot * i}" y="0" width="${slot * per}" height="${H}"/>`;
+  items.forEach((it, i) => { g += `<rect class="tb-hit" data-date="${it.id}" x="${m.l + slot * i}" y="0" width="${slot}" height="${H}"/>`; });
   el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${cfg.title} in ${unit}">${g}</svg>`;
 }
 
