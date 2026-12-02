@@ -6,7 +6,11 @@
 // that only has water or creatine). Today is "in progress": drawn with a ghost up to the goal
 // and left out of averages and counts. Alcohol is bars by day on 7 days and a calendar with week totals on 4 weeks;
 // unlike the others, its sums and averages count a day with nothing logged as 0 drinks.
-let trendDays = 7;
+// Year view: one bar per Monday-to-Sunday week (52 by default, ending this week); the back arrow then steps
+// through whole calendar years (the weeks whose Monday is in that year), back to the year of the first entry.
+// Only Calories and Weight have a year view so far; the other cards are hidden on it.
+let trendDays = 7;       // 7, 28 or 'year'
+let trendYear = null;    // on the Year view: null = the last 52 weeks, else a calendar year
 let trendEnd = null;
 let trendSel = null;     // selected day (YYYY-MM-DD)
 let trendSelWk = null;   // selected week (its Monday) on the alcohol calendar
@@ -14,10 +18,12 @@ let trendRows = new Map();
 let trendReq = 0;
 let trendCreatineStart = null; // date of the first creatine ever logged; earlier days are not counted as misses
 let creatineStreak = 0;         // days in a row at the creatine goal, up to today (or yesterday while today is still to do)
+let trendFirstDate;             // first day with an entry or weigh-in (null if none); undefined until the Year view loads it
 
 // Called by showApp() when a different person signs in (or a guest starts).
 function resetTrendsState() {
   trendRows = new Map();
+  trendFirstDate = undefined;
   trendCreatineStart = null;
   creatineStreak = 0;
 }
@@ -40,8 +46,29 @@ function weekStartOf(date) {
 }
 const fmtMD = d => { const [, mo, da] = d.split('-'); return `${Number(mo)}/${da}`; };
 
+const isYear = () => trendDays === 'year';
+const thisYear = () => Number(todayStr().slice(0, 4));
+const YEAR_CARDS = ['cal', 'wt'];
+// A week on the Year view counts fully only with this many logged days; fewer and its bar is pale.
+const THIN_WEEK_DAYS = 3;
+
+// Year view: the Mondays of its weeks.
+function yearWeeks() {
+  const last = trendYear === null ? weekStartOf(todayStr()) : weekStartOf(`${trendYear}-12-31`);
+  const first = trendYear === null ? addDays(last, -51 * 7) : weekStartOf(`${trendYear}-01-07`);
+  const out = [];
+  for (let w = first; w <= last; w = addDays(w, 7)) out.push(w);
+  return out;
+}
+
 function trendWindow() {
   if (!trendEnd) trendEnd = todayStr();
+  if (isYear()) {
+    const weeks = yearWeeks(), end = [addDays(weeks[weeks.length - 1], 6), todayStr()].sort()[0];
+    const days = [];
+    for (let d = weeks[0]; d <= end; d = addDays(d, 1)) days.push(d);
+    return days;
+  }
   const days = [];
   for (let i = trendDays - 1; i >= 0; i--) days.push(addDays(trendEnd, -i));
   return days;
@@ -53,7 +80,11 @@ function calendarDays(days) {
   return out;
 }
 
+const monthYear = d => dayStart(d).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+const weekOfLabel = d => 'Week of ' + dayStart(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+
 function trendRangeLabel(days) {
+  if (isYear()) return trendYear !== null ? String(trendYear) : 'Past year'; // the dates would not fit on a phone
   const a = dayStart(days[0]), b = dayStart(days[days.length - 1]);
   const yr = a.getFullYear() !== new Date().getFullYear() || b.getFullYear() !== new Date().getFullYear();
   const md = d => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
@@ -66,7 +97,10 @@ async function loadTrends() {
   const days = trendWindow();
   const req = ++trendReq;
   $('trendRange').textContent = trendRangeLabel(days);
-  $('trendNext').disabled = trendEnd >= todayStr();
+  $('trendNote').textContent = isYear()
+    ? 'Tap a week for its numbers. Averages leave out today. More charts are coming to Year.'
+    : 'Tap a day for its numbers. Averages leave out today.';
+  setTrendNav();
   const from = addDays(days[0], -6); // also covers the calendar's first Monday
   const to = [addDays(weekStartOf(days[days.length - 1]), 6), todayStr()].sort()[0];
   try {
@@ -84,6 +118,19 @@ async function loadTrends() {
       trendWeights = inRange;
       trendWeightEdges = edges;
     } catch (err) { console.error('Could not load weights', err); trendWeights = new Map(); trendWeightEdges = []; }
+    if (isYear() && trendFirstDate === undefined) {
+      // The first entry or weigh-in, so the back arrow stops at its year. A failure leaves the arrow on.
+      try {
+        const [e, w] = await Promise.all([
+          must(sb.from('log_entries').select('date').order('date').limit(1)),
+          must(sb.from('daily_metrics').select('date').gt('weight_kg', 0).order('date').limit(1)),
+        ]);
+        if (req !== trendReq) return;
+        const ds = [...e, ...w].map(r => r.date).sort();
+        trendFirstDate = ds.length ? ds[0] : null;
+        setTrendNav();
+      } catch (err) { console.error('Could not load the first entry', err); }
+    }
     if (!trendCreatineStart && goals.creatine_g) {
       const first = await must(sb.from('log_entries').select('date').gt('creatine_g', 0).order('date').limit(1));
       if (req !== trendReq) return;
@@ -112,6 +159,19 @@ async function loadTrends() {
   renderTrends();
 }
 
+// The arrows. On the Year view, back goes from the last 52 weeks to the last full year, then a year at a time,
+// stopping at the year of the first entry; forward from the latest full year returns to the last 52 weeks.
+function setTrendNav() {
+  if (isYear()) {
+    const fy = trendFirstDate ? Number(trendFirstDate.slice(0, 4)) : null;
+    $('trendPrev').disabled = trendFirstDate === null || (fy !== null && (trendYear ?? thisYear()) - 1 < fy);
+    $('trendNext').disabled = trendYear === null;
+  } else {
+    $('trendPrev').disabled = false;
+    $('trendNext').disabled = trendEnd >= todayStr();
+  }
+}
+
 // Value for one day, or null when the day is not tracked for this chart.
 function dayVal(cfg, date) {
   const r = trendRows.get(date);
@@ -126,14 +186,16 @@ function dayVal(cfg, date) {
 function renderTrends() {
   const days = trendWindow();
   const today = todayStr();
-  const cards = TREND_CARDS.filter(c => (c.kind !== 'dots' || goals.creatine_g) && (c.kind !== 'weight' || latestWeight || goals.weight_kg));
+  const weeks = isYear() ? yearWeeks() : null;
+  const cards = TREND_CARDS.filter(c => (!weeks || YEAR_CARDS.includes(c.id)) &&
+    (c.kind !== 'dots' || goals.creatine_g) && (c.kind !== 'weight' || latestWeight || goals.weight_kg));
   const box = $('trendCards');
   box.innerHTML = cards.map(trendCardShell).join('');
 
   box.querySelectorAll('.trend-card').forEach(card => {
     const cfg = TREND_CARDS.find(c => c.id === card.dataset.card);
     TREND_RENDERERS[trendCardKind(cfg)]({
-      card, cfg, days, today,
+      card, cfg, days, weeks, today,
       goal: cfg.goalKey ? (goals[cfg.goalKey] || null) : null,
       chart: card.querySelector('.trend-chart'),
       ro: card.querySelector('.trend-readout'),
@@ -152,7 +214,7 @@ function trendCardShell(cfg) {
   else if (cfg.kind === 'alcohol') legend = trendDays === 7 ? 'line: 7-day avg' : 'drinks a day · week total';
   else if (cfg.kind !== 'dots') {
     const g = !goal ? '' : cfg.dir === 'ceil' ? `limit ${fmtNum(goal)}` : `goal ${fmtV(cfg, goal)}`;
-    legend = [g, cfg.avg ? 'line: 7-day avg' : ''].filter(Boolean).join(' · ');
+    legend = [g, isYear() ? 'avg a day, by week' : cfg.avg ? 'line: 7-day avg' : ''].filter(Boolean).join(' · ');
   }
   return `
     <div class="trend-card" data-card="${cfg.id}">
@@ -166,6 +228,7 @@ function trendCardShell(cfg) {
 
 // Which renderer draws a card. Alcohol is by day on the 7-day view and a calendar on the 4-week view.
 function trendCardKind(cfg) {
+  if (isYear() && !cfg.kind && !cfg.stack) return 'goalYear';
   if (cfg.kind === 'alcohol') return trendDays === 7 ? 'alcDay' : 'alcCal';
   return cfg.kind || (cfg.stack ? 'stack' : 'goal');
 }
@@ -248,7 +311,8 @@ function renderAlcoholCalendar({ cfg, days, today, chart, ro, stats, foot }) {
 
 // Dots are weigh-ins. The line is the 7-day average (weightAvgOn: gaps filled by straight lines,
 // stops at the latest weigh-in).
-function renderWeightCard({ cfg, days, today, chart, ro, stats, foot }) {
+// On the Year view the dots and line are still by day, but a tap picks a week.
+function renderWeightCard({ cfg, days, weeks, today, chart, ro, stats, foot }) {
   const u = unitsNow();
   const known = [...trendWeightEdges, ...trendWeights].sort((a, b) => a[0] < b[0] ? -1 : 1);
   const items = days.map(d => {
@@ -257,10 +321,14 @@ function renderWeightCard({ cfg, days, today, chart, ro, stats, foot }) {
     return { id: d, val: kg == null ? null : kgTo(kg, u), avg: avg == null ? null : kgTo(avg, u), live: d === today };
   });
   const goalV = goals.weight_kg ? kgTo(goals.weight_kg, u) : null;
-  drawWeightChart(chart, cfg, items, goalV, wUnit(u));
+  drawWeightChart(chart, cfg, items, goalV, wUnit(u), !!weeks);
   const si = days.indexOf(trendSel);
   const editLink = d => `<a data-weight="${d}">${trendWeights.has(d) ? 'Edit' : 'Add weight'} ›</a>`;
-  ro.innerHTML = si >= 0 ? `<b>${longDayLabel(trendSel)}</b> · ${items[si].val == null ? 'no weigh-in' : `${items[si].val.toFixed(1)} ${wUnit(u)}`}${items[si].avg != null ? ` · avg ${items[si].avg.toFixed(1)}` : ''}${editLink(trendSel)}` : '';
+  if (weeks) {
+    const wk = si >= 0 ? items.slice(si, si + 7).map(i => i.val).filter(v => v != null) : [];
+    ro.innerHTML = si < 0 ? '' : `<b>${weekOfLabel(trendSel)}</b> · ${wk.length
+      ? `${mean(wk).toFixed(1)} ${wUnit(u)} avg · ${wk.length} weigh-in${wk.length === 1 ? '' : 's'}` : 'no weigh-ins'}`;
+  } else ro.innerHTML = si >= 0 ? `<b>${longDayLabel(trendSel)}</b> · ${items[si].val == null ? 'no weigh-in' : `${items[si].val.toFixed(1)} ${wUnit(u)}`}${items[si].avg != null ? ` · avg ${items[si].avg.toFixed(1)}` : ''}${editLink(trendSel)}` : '';
   const withAvg = items.filter(i => i.avg != null);
   const latest = latestWeight ? kgTo(latestWeight.weight_kg, u) : null;
   const sign = v => (v > 0.05 ? '+' : v < -0.05 ? '−' : '±') + Math.abs(v).toFixed(1);
@@ -326,7 +394,45 @@ function renderGoalCard({ cfg, goal, days, today, chart, ro, stats }) {
     (goal ? statTile(done.length ? ok + ' of ' + done.length : '—', cfg.tile) : '');
 }
 
+// Year view of a goal chart: one bar per week, the average a day over its logged days (today left out).
+// A week with fewer than THIN_WEEK_DAYS logged days is pale; the current week is a dashed outline.
+// Past weeks are judged against today's goal (goals have no history).
+function renderGoalYear({ cfg, goal, weeks, today, chart, ro, stats, foot }) {
+  const div = cfg.div || 1;
+  const ws = weeks.map(w => {
+    const vals = [];
+    let m = 0; // days of the week before today
+    for (let k = 0; k < 7; k++) {
+      const d = addDays(w, k);
+      if (d >= today) break;
+      m++;
+      const v = dayVal(cfg, d);
+      if (v !== null) vals.push(v);
+    }
+    return { vals, m, avg: mean(vals) };
+  });
+  const items = weeks.map((w, i) => {
+    const live = addDays(w, 6) >= today;
+    return { id: w, val: ws[i].avg === null ? null : ws[i].avg / div, live, thin: !live && ws[i].vals.length < THIN_WEEK_DAYS };
+  });
+  drawTrendChart(chart, { ...cfg, avg: false }, items, goal ? goal / div : null);
+  const met = v => cfg.dir === 'ceil' ? v <= goal : v >= goal;
+  const si = weeks.indexOf(trendSel);
+  if (si >= 0) {
+    const s = ws[si], n = s.vals.length;
+    const what = n ? [`${fmtV(cfg, s.avg)} a day`, `${n} of ${s.m} days logged`, goal ? `${s.vals.filter(met).length} ${cfg.tile.split(' ').slice(1).join(' ')}` : '']
+      .filter(Boolean).join(' · ') : s.m ? 'no entries' : 'nothing logged yet';
+    ro.innerHTML = `<b>${weekOfLabel(trendSel)}</b> · ${what}`;
+  } else ro.innerHTML = '';
+  const all = ws.flatMap(s => s.vals), avg = mean(all);
+  const since = trendFirstDate && trendFirstDate > weeks[0] ? ` since ${monthYear(trendFirstDate)}` : '';
+  stats.innerHTML = statTile(avg === null ? '—' : fmtV(cfg, avg), 'avg a day' + since) +
+    (goal ? statTile(all.length ? Math.round(100 * all.filter(met).length / all.length) + '%' : '—', cfg.tile) : '');
+  foot.textContent = items.some(i => i.thin && i.val !== null) ? `Pale: fewer than ${THIN_WEEK_DAYS} days logged that week.` : '';
+}
+
 const TREND_RENDERERS = {
+  goalYear: renderGoalYear,
   alcDay: renderAlcoholByDay, alcCal: renderAlcoholCalendar, weight: renderWeightCard,
   dots: renderCreatineCard, stack: renderStackCard, goal: renderGoalCard,
 };
@@ -347,6 +453,7 @@ function niceStep(raw) {
 function chartDayAxis(items, cx, sel, H, dotY) {
   const n = items.length;
   let g = '';
+  if (n > 31) return monthAxis(items, cx, sel, H, dotY);
   if (n <= 7) {
     items.forEach((it, i) => {
       const strong = it.live || it.id === sel;
@@ -363,13 +470,31 @@ function chartDayAxis(items, cx, sel, H, dotY) {
   return g;
 }
 
-// items: [{ id, val (display units or null), parts?, live?, avg? }]. goal in display units.
+// Year view axis: a month label where each month starts (the first item in it, a day or a week's Monday),
+// as initials when they would not fit (and none so close to the right edge that it would be cut off),
+// and a dot under the selected item.
+function monthAxis(items, cx, sel, H, dotY) {
+  const short = (cx(items.length - 1) - cx(0)) / 12 < 24;
+  let g = '', prev = null;
+  items.forEach((it, i) => {
+    const mo = Number(it.id.slice(5, 7)), da = Number(it.id.slice(8));
+    if (mo !== prev && (prev !== null || da <= 7) && cx(i) + (short ? 8 : 22) <= cx(items.length - 1) + 4) {
+      const name = dayStart(it.id).toLocaleDateString(undefined, { month: 'short' });
+      g += `<text class="t-ax" x="${cx(i)}" y="${H - 3}">${short ? name[0] : name}</text>`;
+    }
+    prev = mo;
+    if (it.id === sel) g += `<circle cx="${cx(i)}" cy="${dotY}" r="3.5" fill="var(--text)"/>`;
+  });
+  return g;
+}
+
+// items: [{ id, val (display units or null), parts?, live?, avg?, thin? }]. goal in display units.
 function drawTrendChart(el, cfg, items, goal) {
   const alc = cfg.key === 'alcohol';
   const W = Math.max(240, el.clientWidth || 320), H = 180;
   const m = { l: 34, r: 6, t: 10, b: 30 };
   const pw = W - m.l - m.r, ph = H - m.t - m.b;
-  const n = items.length, slot = pw / n, bw = Math.min(26, slot * 0.6);
+  const n = items.length, slot = pw / n, bw = n > 31 ? Math.max(2, slot * 0.7) : Math.min(26, slot * 0.6);
   const sel = trendSel;
 
   const top = Math.max(goal || 0, ...items.map(i => i.val || 0), ...items.map(i => i.avg || 0), alc ? 3 : 1e-6);
@@ -411,9 +536,10 @@ function drawTrendChart(el, cfg, items, goal) {
     else if (it.live) cls = (goal && cfg.dir !== 'ceil' && it.val >= goal) ? 'tb-good' : 'tb-live';
     else if (cfg.dir === 'ceil' || (goal && it.val >= goal)) cls = 'tb-good';
     else cls = 'tb-miss';
-    g += `<rect class="${cls}${isSel ? ' tb-sel' : ''}" x="${x}" y="${y(it.val)}" width="${bw}" height="${h}" rx="${rx}"/>`;
+    g += `<rect class="${cls}${it.thin ? ' tb-thin' : ''}${isSel ? ' tb-sel' : ''}" x="${x}" y="${y(it.val)}" width="${bw}" height="${h}" rx="${rx}"/>`;
     // A dark cap marks the value on amber and "short" bars, so the mark passes contrast (amber is 2:1 on paper).
-    if (cls === 'tb-miss' || cls === 'tb-good') g += `<rect class="tb-cap" x="${x}" y="${y(it.val)}" width="${bw}" height="${Math.min(3, h)}" rx="1.5"/>`;
+    // A pale (thinly logged) week has none: it should stay quiet.
+    if (!it.thin && (cls === 'tb-miss' || cls === 'tb-good')) g += `<rect class="tb-cap" x="${x}" y="${y(it.val)}" width="${bw}" height="${Math.min(3, h)}" rx="1.5"/>`;
   });
 
   if (goal) g += `<line class="tg-line" x1="${m.l}" x2="${W - m.r}" y1="${y(goal)}" y2="${y(goal)}"/>`;
@@ -431,7 +557,8 @@ function drawTrendChart(el, cfg, items, goal) {
 
 // Weight: its own scale (not from zero) so small changes show. Dots are weigh-ins, the line is the
 // 7-day average, and the goal is a dashed line when it is near enough to fit without flattening the data.
-function drawWeightChart(el, cfg, items, goal, unit) {
+// `weekly` (Year view): items are days starting on a Monday, and a tap picks a whole week, shown as a band.
+function drawWeightChart(el, cfg, items, goal, unit, weekly = false) {
   const W = Math.max(240, el.clientWidth || 320), H = 170;
   const m = { l: 34, r: 6, t: 10, b: 30 };
   const pw = W - m.l - m.r, ph = H - m.t - m.b;
@@ -453,19 +580,22 @@ function drawWeightChart(el, cfg, items, goal, unit) {
     g += `<text class="t-ax" x="${m.l - 6}" y="${y(v) + 3.5}" text-anchor="end">${+v.toFixed(1)}</text>`;
   }
   if (showGoal) g += `<line class="tg-line" x1="${m.l}" x2="${W - m.r}" y1="${y(goal)}" y2="${y(goal)}"/>`;
+  const selAt = weekly ? items.findIndex(it => it.id === trendSel) : -1;
+  if (selAt >= 0) g += `<rect class="tb-selband" x="${m.l + slot * selAt}" y="${m.t}" width="${slot * 7}" height="${ph}"/>`;
   // Average line, broken where there is no average.
   let seg = [];
   const flush = () => { if (seg.length > 1) g += `<polyline class="tw-line" points="${seg.join(' ')}"/>`; seg = []; };
   items.forEach((it, i) => { if (it.avg == null) flush(); else seg.push(`${cx(i)},${y(it.avg)}`); });
   flush();
-  const r = n > 7 ? 3.5 : 5;
+  const r = n > 31 ? 2.5 : n > 7 ? 3.5 : 5;
   items.forEach((it, i) => {
     if (it.val == null) return;
     g += `<circle class="tw-dot" cx="${cx(i)}" cy="${y(it.val)}" r="${r}"/>`;
-    if (it.id === trendSel) g += `<circle class="tb-selring" cx="${cx(i)}" cy="${y(it.val)}" r="${r + 3.5}"/>`;
+    if (!weekly && it.id === trendSel) g += `<circle class="tb-selring" cx="${cx(i)}" cy="${y(it.val)}" r="${r + 3.5}"/>`;
   });
   g += chartDayAxis(items, cx, trendSel, H, m.t + ph + 12);
-  items.forEach((it, i) => { g += `<rect class="tb-hit" data-date="${it.id}" x="${m.l + slot * i}" y="0" width="${slot}" height="${H}"/>`; });
+  const per = weekly ? 7 : 1;
+  for (let i = 0; i < n; i += per) g += `<rect class="tb-hit" data-date="${items[i].id}" x="${m.l + slot * i}" y="0" width="${slot * per}" height="${H}"/>`;
   el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${cfg.title} in ${unit}">${g}</svg>`;
 }
 
@@ -563,15 +693,24 @@ $('trendCards').addEventListener('click', ev => {
   renderTrends();
 });
 document.querySelectorAll('#trendSeg button').forEach(b => b.addEventListener('click', () => {
-  trendDays = Number(b.dataset.days);
+  trendDays = b.dataset.days === 'year' ? 'year' : Number(b.dataset.days);
+  trendYear = null;
   setSeg('trendSeg', x => x === b);
   trendSel = null; trendSelWk = null;
   loadTrends();
 }));
-$('trendPrev').addEventListener('click', () => { trendEnd = addDays(trendWindow()[trendDays - 1], -trendDays); trendSel = null; trendSelWk = null; loadTrends(); });
+$('trendPrev').addEventListener('click', () => {
+  if (isYear()) trendYear = (trendYear ?? thisYear()) - 1;
+  else trendEnd = addDays(trendWindow()[trendDays - 1], -trendDays);
+  trendSel = null; trendSelWk = null;
+  loadTrends();
+});
 $('trendNext').addEventListener('click', () => {
-  const next = addDays(trendWindow()[trendDays - 1], trendDays);
-  trendEnd = next > todayStr() ? todayStr() : next;
+  if (isYear()) trendYear = trendYear !== null && trendYear + 1 < thisYear() ? trendYear + 1 : null;
+  else {
+    const next = addDays(trendWindow()[trendDays - 1], trendDays);
+    trendEnd = next > todayStr() ? todayStr() : next;
+  }
   trendSel = null; trendSelWk = null;
   loadTrends();
 });

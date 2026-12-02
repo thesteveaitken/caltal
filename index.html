@@ -93,6 +93,7 @@
       <div class="seg" id="trendSeg" aria-label="Range">
         <button data-days="7" class="active" aria-pressed="true">7 days</button>
         <button data-days="28" aria-pressed="false">4 weeks</button>
+        <button data-days="year" aria-pressed="false">Year</button>
       </div>
       <div class="trend-nav">
         <button id="trendPrev" aria-label="Earlier"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
@@ -100,7 +101,7 @@
         <button id="trendNext" aria-label="Later"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
       </div>
     </div>
-    <div class="trend-note">Tap a day for its numbers. Averages leave out today.</div>
+    <div class="trend-note" id="trendNote">Tap a day for its numbers. Averages leave out today.</div>
     <div class="trend-grid" id="trendCards"></div>
   </div>
   </main>

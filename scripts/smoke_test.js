@@ -156,6 +156,19 @@
     const calDay = clean(q('#trendCards [data-card="alc"] .trend-readout').innerHTML);
     tap('#trendCards [data-card="alc"] [data-wk]'); await sleep(200);
     out.steps.alcCal = [calFilled, calDay, clean(q('#trendCards [data-card="alc"] .trend-readout').innerHTML)];
+    // Year view: weekly calories and the weight card only, and a tap picks a week. Every entry is from this
+    // year, so back is off (the click does nothing) and so is forward
+    q('#trendSeg [data-days="year"]').click(); await sleep(800);
+    const yearNav = () => [q('#trendRange').textContent, q('#trendPrev').disabled, q('#trendNext').disabled];
+    const yearPast = [...yearNav(), clean(q('#trendCards').innerHTML)];
+    const wkHits = document.querySelectorAll('#trendCards [data-card="cal"] .tb-hit');
+    tap(`#trendCards [data-card="cal"] [data-date="${wkHits[wkHits.length - 2].dataset.date}"]`); await sleep(200);
+    const yearSel = clean(q('#trendCards').innerHTML);
+    q('#trendPrev').click(); await sleep(800);
+    const yearBack = [...yearNav(), q('#trendCards').querySelectorAll('.trend-card').length];
+    q('#trendNext').click(); await sleep(800);
+    out.steps.yearView = [yearPast, yearSel, yearBack, yearNav()];
+    q('#trendSeg [data-days="7"]').click(); await sleep(500);
     // a long Today list on a phone: log again from the bottom keeps the page scrolled, and the new row
     // ends up in view above the pinned band; a quick-add from the top scrolls down to its row
     await sb.from('log_entries').insert(['Toast', 'Apple', 'Soup', 'Rice', 'Salad', 'Tea', 'Cake', 'Nuts', 'Pear'].map((n, i) => ({

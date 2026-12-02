@@ -8,6 +8,15 @@ Everything below marked built is committed and live. Weight is finished: stages 
 
 **Done recently:** backups (2026-11-17: `scripts/backup.py` weekly via launchd, `scripts/restore_backup.py`; see CLAUDE.md), Section 0 housekeeping and the Google consent screen published, with privacy policy and terms pages (2026-11-17), code cleanup A to F (2026-11-15/16, next section), guest merge test, Goals helper (2a-quater), creatine streak and grid (2b), weight stage 1 (7-day average line that fills gaps by straight lines and stops at the latest weigh-in; might cap long gaps later), stage 2 (Log weight Shortcut, SETUP.md section 6), stage 3 (Health history imported from 2015), Weight on the Today summary, one-row desktop summary from 1100px.
 
+**Year view on Trends (designed 2026-12-02; step 1 built: Calories and Weight).** A third tab, "Year", next to 7 days and 4 weeks (compared with Apple Health's D/W/M/6M/Y and Garmin's D/W/4W/1Y). Decided:
+- One bar per Monday-to-Sunday week, not per month: a month averages away a holiday week or a two-week push, and weeks match the rest of the app. Bars are the average a day over the week's logged days (today left out).
+- Default is the last 52 weeks ("Past year"); the back arrow then goes to the last full calendar year (the weeks whose Monday is in it), then a year at a time, stopping at the year of the first entry or weigh-in; forward from the latest full year returns to the last 52 weeks.
+- The frame is always a full year; weeks before the first entry (and weeks with nothing logged) are empty, not misses, and stat labels say "since Mar 2026" when the data starts inside the window.
+- A week with fewer than 3 logged days (`THIN_WEEK_DAYS`) has a pale bar; the current week is a dashed outline.
+- Calories: bars coloured by the weekly average against today's ceiling, tiles avg a day and % of logged days under. Weight: the same daily dots and 7-day line, month axis, a tap shades the week and gives its average and number of weigh-ins.
+- **Step 2:** the other cards one at a time (protein, fluids, carbs and fat, creatine as a 52 x 7 grid like GitHub's activity chart, alcohol as weekly totals), deciding the pale-week rule for each on purpose. Until then they are hidden on Year. Maybe later: a 3 or 6 month view, which is the same weekly bars over fewer weeks.
+- **Known gap:** goals have no history, so past weeks are judged against today's goal. Keeping goal history would need a schema change; fine for now (decided 2026-12-02).
+
 **Audience (decided 2026-11-17):** realistically Steve plus a couple of friends; employers look at it but don't use it. Weigh new work against that.
 
 **Future consideration** (discussed 2026-11-14):
@@ -17,7 +26,6 @@ Everything below marked built is committed and live. Weight is finished: stages 
 - **Native App Store app.** Not worth it for a few friends ($99/year, review, a second codebase to maintain). The one real gain is Apple Health sync for everyone; reconsider only if people ask for that.
 
 **Maybe later** (not sure they are worth it):
-- **Long Trends view** (1 year / all time). Not important for now (decided 2026-11-14); the imported history is there if it is ever wanted.
 - **Pace tick** (moved here 2026-11-17 from 2a-bis). A straight-line "where you'd be by now" mark misreads meal-shaped eating: you look behind all afternoon and ahead after a big lunch, being behind is good news for a calorie ceiling, creatine is one dose, and it needs waking hours as a setting. If it comes back: fluids only (sipped through the day, so a straight line fits), or a personal pace from `log_entries.eaten_at` ("by 3pm you've usually had 45%") once there are a few weeks of timed entries.
 - **Day view on Trends.** Today already shows a day's entries and times, so a one-day chart adds little. If it comes back, make it a pattern over the window instead ("most of your calories land after 7pm"), read from `log_entries.eaten_at`.
 Suggested order for the older items below is historical; the list above is current.
