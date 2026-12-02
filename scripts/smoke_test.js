@@ -156,7 +156,7 @@
     const calDay = clean(q('#trendCards [data-card="alc"] .trend-readout').innerHTML);
     tap('#trendCards [data-card="alc"] [data-wk]'); await sleep(200);
     out.steps.alcCal = [calFilled, calDay, clean(q('#trendCards [data-card="alc"] .trend-readout').innerHTML)];
-    // Year view: weekly calories and the weight card only, and a tap picks a week. Every entry is from this
+    // Year view: every card by week, and a tap picks a week. Every entry is from this
     // year, so back is off (the click does nothing) and so is forward
     q('#trendSeg [data-days="year"]').click(); await sleep(800);
     const yearNav = () => [q('#trendRange').textContent, q('#trendPrev').disabled, q('#trendNext').disabled];

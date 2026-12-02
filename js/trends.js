@@ -8,7 +8,6 @@
 // unlike the others, its sums and averages count a day with nothing logged as 0 drinks.
 // Year view: one bar per Monday-to-Sunday week (52 by default, ending this week); the back arrow then steps
 // through whole calendar years (the weeks whose Monday is in that year), back to the year of the first entry.
-// Only Calories and Weight have a year view so far; the other cards are hidden on it.
 let trendDays = 7;       // 7, 28 or 'year'
 let trendYear = null;    // on the Year view: null = the last 52 weeks, else a calendar year
 let trendEnd = null;
@@ -48,7 +47,6 @@ const fmtMD = d => { const [, mo, da] = d.split('-'); return `${Number(mo)}/${da
 
 const isYear = () => trendDays === 'year';
 const thisYear = () => Number(todayStr().slice(0, 4));
-const YEAR_CARDS = ['cal', 'wt', 'pro', 'flu', 'cf', 'cr'];
 // A week on the Year view counts fully only with this many logged days; fewer and its bar is pale.
 const THIN_WEEK_DAYS = 3;
 
@@ -107,7 +105,7 @@ async function loadTrends() {
   const req = ++trendReq;
   $('trendRange').textContent = trendRangeLabel(days);
   $('trendNote').textContent = isYear()
-    ? 'Tap a week for its numbers. Averages leave out today. More charts are coming to Year.'
+    ? 'Tap a week for its numbers. Averages leave out today.'
     : 'Tap a day for its numbers. Averages leave out today.';
   setTrendNav();
   const from = addDays(days[0], -6); // also covers the calendar's first Monday
@@ -193,11 +191,7 @@ function dayVal(cfg, date) {
 }
 
 function renderTrends() {
-  const days = trendWindow();
-  const today = todayStr();
-  const weeks = isYear() ? yearWeeks() : null;
-  const cards = TREND_CARDS.filter(c => (!weeks || YEAR_CARDS.includes(c.id)) &&
-    (c.kind !== 'dots' || goals.creatine_g) && (c.kind !== 'weight' || latestWeight || goals.weight_kg));
+  const cards = TREND_CARDS.filter(c => (c.kind !== 'dots' || goals.creatine_g) && (c.kind !== 'weight' || latestWeight || goals.weight_kg));
   const box = $('trendCards');
   box.innerHTML = cards.map(trendCardShell).join('');
 
@@ -223,7 +217,7 @@ function trendCardShell(cfg) {
   let title = cfg.title, legend = '';
   if (cfg.stack) legend = cfg.stack.map(([k, , lab]) => `<span class="sw" style="background:var(--${k})"></span>${lab}`).join('');
   else if (cfg.kind === 'weight') legend = [isYear() ? 'dots: weekly avg · line: 4-week avg' : 'line: 7-day avg', goals.weight_kg ? `goal ${fmtWeight(goals.weight_kg)}` : ''].filter(Boolean).join(' · ');
-  else if (cfg.kind === 'alcohol') legend = trendDays === 7 ? 'line: 7-day avg' : 'drinks a day · week total';
+  else if (cfg.kind === 'alcohol') legend = isYear() ? 'drinks a week' : trendDays === 7 ? 'line: 7-day avg' : 'drinks a day · week total';
   else if (cfg.kind !== 'dots') {
     const g = !goal ? '' : cfg.dir === 'ceil' ? `limit ${fmtNum(goal)}` : `goal ${fmtV(cfg, goal)}`;
     legend = [g, isYear() ? 'avg a day, by week' : cfg.avg ? 'line: 7-day avg' : ''].filter(Boolean).join(' · ');
@@ -242,7 +236,7 @@ function trendCardShell(cfg) {
 function trendCardKind(cfg) {
   if (isYear() && !cfg.kind) return cfg.stack ? 'stackYear' : 'goalYear';
   if (isYear() && cfg.kind === 'dots') return 'dotsYear';
-  if (cfg.kind === 'alcohol') return trendDays === 7 ? 'alcDay' : 'alcCal';
+  if (cfg.kind === 'alcohol') return isYear() ? 'alcYear' : trendDays === 7 ? 'alcDay' : 'alcCal';
   return cfg.kind || (cfg.stack ? 'stack' : 'goal');
 }
 
@@ -321,6 +315,27 @@ function renderAlcoholCalendar({ cfg, days, today, chart, ro, stats, foot }) {
     weeks.some(w => w.part) ? '* Not every day logged; days with nothing logged count as 0.' : '',
     weeks.some(w => !w.live && w.val === null) ? '— nothing logged that week.' : '',
   ].filter(Boolean).join(' ');
+}
+
+// Year view of alcohol: each week's total drinks, days with nothing logged counting as 0 (as on the
+// 4-week calendar); pale when fewer than THIN_WEEK_DAYS days were logged, no bar for a dry week.
+// Tiles: the average of the finished weeks' totals, and dry days as a share of logged days.
+function renderAlcoholYear({ cfg, weeks, today, chart, ro, stats, foot }) {
+  const ws = weeks.map(w => weekAlcohol(w, today));
+  const items = weeks.map((w, i) => {
+    const a = ws[i], live = addDays(w, 6) >= today;
+    return { id: w, val: a ? a.sum : null, live, thin: !live && !!a && a.n < THIN_WEEK_DAYS };
+  });
+  drawTrendChart(chart, { ...cfg, avg: false }, items, null);
+  const si = weeks.indexOf(trendSel), pi = si >= 0 ? si : weeks.length - 1, a = ws[pi];
+  const what = !a ? 'no entries'
+    : `${fmtV(cfg, a.sum)}${items[pi].live ? ' so far' : ''}${a.gaps ? ` (${a.gaps} not logged, counted as 0)` : ''}`;
+  setReadout(ro, `<b>${weekLabel(weeks[pi], today)}</b> · ${what}`, si < 0);
+  const done = items.filter(i => !i.live && i.val !== null).map(i => i.val);
+  const logged = weeks.flatMap(w => [0, 1, 2, 3, 4, 5, 6].map(k => addDays(w, k))).filter(d => d < today && dayVal(cfg, d) !== null);
+  stats.innerHTML = statTile(done.length ? String(+mean(done).toFixed(1)) : '—', 'avg a week') +
+    statTile(logged.length ? Math.round(100 * logged.filter(d => dayVal(cfg, d) === 0).length / logged.length) + '%' : '—', 'dry days');
+  foot.textContent = [thinFoot(items), ws.some(a => a && a.gaps) ? 'Days with nothing logged count as 0.' : ''].filter(Boolean).join(' ');
 }
 
 // Dots are weigh-ins. The line is the 7-day average (weightAvgOn: gaps filled by straight lines,
@@ -507,7 +522,7 @@ function renderStackYear({ cfg, weeks, today, chart, ro, stats, foot }) {
 }
 
 const TREND_RENDERERS = {
-  goalYear: renderGoalYear, stackYear: renderStackYear, dotsYear: renderCreatineYear,
+  goalYear: renderGoalYear, alcYear: renderAlcoholYear, stackYear: renderStackYear, dotsYear: renderCreatineYear,
   alcDay: renderAlcoholByDay, alcCal: renderAlcoholCalendar, weight: renderWeightCard,
   dots: renderCreatineCard, stack: renderStackCard, goal: renderGoalCard,
 };
@@ -601,7 +616,7 @@ function drawTrendChart(el, cfg, items, goal) {
       return;
     }
     if (alc) {
-      g += `<rect class="${it.live ? 'tb-alc-live' : 'tb-alc'}${isSel ? ' tb-sel' : ''}" x="${x}" y="${y(it.val)}" width="${bw}" height="${h}" rx="${rx}"/>`;
+      g += `<rect class="${it.live ? 'tb-alc-live' : 'tb-alc'}${it.thin ? ' tb-thin' : ''}${isSel ? ' tb-sel' : ''}" x="${x}" y="${y(it.val)}" width="${bw}" height="${h}" rx="${rx}"/>`;
       return;
     }
     // Amber = counts toward / met; crimson = over the limit; grey = short of a floor goal.
