@@ -80,8 +80,17 @@ function calendarDays(days) {
   return out;
 }
 
+// The readout under a card's stats is never empty, so the chart never moves: it shows the hovered or tapped
+// item, or else (dimmed, no links) the latest one: today, this week, or the window's last day or week.
+function setReadout(ro, html, isDefault) { ro.innerHTML = html; ro.classList.toggle('ro-default', isDefault); }
+const dayLabel = (d, today) => d === today ? 'Today' : longDayLabel(d);
+// "Oct 12–18", "Sep 28 – Oct 4", or "This week".
+function weekLabel(w, today) {
+  if (w <= today && addDays(w, 6) >= today) return 'This week';
+  const a = dayStart(w), b = dayStart(addDays(w, 6)), md = d => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return a.getMonth() === b.getMonth() ? `${md(a)}–${b.getDate()}` : `${md(a)} – ${md(b)}`;
+}
 const monthYear = d => dayStart(d).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
-const weekOfLabel = d => 'Week of ' + dayStart(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 
 function trendRangeLabel(days) {
   if (isYear()) return trendYear !== null ? String(trendYear) : 'Past year'; // the dates would not fit on a phone
@@ -257,8 +266,8 @@ function renderAlcoholByDay({ cfg, days, today, chart, ro, stats, foot }) {
     return { id: d, val: dayVal(cfg, d), live: d === today, avg: mean(w) };
   });
   drawTrendChart(chart, { ...cfg, kind: 'alcDay', avg: true }, items, null);
-  const si = days.indexOf(trendSel);
-  ro.innerHTML = si >= 0 ? `<b>${longDayLabel(trendSel)}</b> · ${items[si].val === null ? 'no entries' : fmtV(cfg, items[si].val)}${openDayLink(trendSel)}` : '';
+  const si = days.indexOf(trendSel), pi = si >= 0 ? si : days.length - 1;
+  setReadout(ro, `<b>${dayLabel(days[pi], today)}</b> · ${items[pi].val === null ? 'no entries' : fmtV(cfg, items[pi].val)}${si >= 0 ? openDayLink(days[pi]) : ''}`, si < 0);
   const total = items.reduce((a, i) => a + (i.val || 0), 0);
   stats.innerHTML = statTile(String(+total.toFixed(1)), 'drinks, these 7 days') +
     statTile(`${items.filter(i => i.val > 0).length} of 7`, 'days with a drink');
@@ -293,15 +302,16 @@ function renderAlcoholCalendar({ cfg, days, today, chart, ro, stats, foot }) {
     weeks.push({ id: w, a, live, val: a ? a.sum : null, part: !!(a && a.gaps) });
   }
   drawAlcoholCalendar(chart, cfg, cal, cal.map(d => dayVal(cfg, d)), weeks, today);
-  const sw = weeks.find(w => w.id === trendSelWk), si = cal.indexOf(trendSel);
+  const si = cal.indexOf(trendSel);
+  const sw = weeks.find(w => w.id === trendSelWk) || (si < 0 ? weeks.find(w => w.live) || weeks[weeks.length - 1] : null);
   if (sw) {
-    const gaps = sw.part ? ` (${sw.a.gaps} ${sw.a.gaps === 1 ? 'day' : 'days'} not logged, counted as 0)` : '';
+    const gaps = sw.part ? ` (${sw.a.gaps} not logged, counted as 0)` : '';
     const what = sw.val === null ? 'no entries' : `${fmtV(cfg, sw.val)}${sw.live ? ' so far' : ''}${gaps}`;
-    ro.innerHTML = `<b>Week of ${longDayLabel(sw.id)}</b> · ${what}`;
-  } else if (si >= 0) {
+    setReadout(ro, `<b>${weekLabel(sw.id, today)}</b> · ${what}`, sw.id !== trendSelWk);
+  } else {
     const v = dayVal(cfg, trendSel);
-    ro.innerHTML = `<b>${longDayLabel(trendSel)}</b> · ${v === null ? 'no entries' : v > 0 ? fmtV(cfg, v) : 'no drinks'}${openDayLink(trendSel)}`;
-  } else ro.innerHTML = '';
+    setReadout(ro, `<b>${dayLabel(trendSel, today)}</b> · ${v === null ? 'no entries' : v > 0 ? fmtV(cfg, v) : 'no drinks'}${openDayLink(trendSel)}`, false);
+  }
   const done = weeks.filter(w => !w.live && w.val !== null).map(w => w.val);
   const cur = weeks.find(w => w.live), last = cur || [...weeks].reverse().find(w => w.val !== null);
   stats.innerHTML = statTile(done.length ? String(+mean(done).toFixed(1)) : '—', 'avg a week') +
@@ -329,13 +339,15 @@ function renderWeightCard({ cfg, days, weeks, today, chart, ro, stats, foot }) {
   }) : days.map(d => ({ id: d, val: disp(trendWeights.get(d)), avg: disp(weightAvgOn(known, d)), live: d === today }));
   const goalV = goals.weight_kg ? kgTo(goals.weight_kg, u) : null;
   drawWeightChart(chart, cfg, items, goalV, wUnit(u));
+  // Default readout: the latest weigh-in (or week with one) in the window.
   const si = items.findIndex(i => i.id === trendSel);
-  const editLink = d => `<a data-weight="${d}">${trendWeights.has(d) ? 'Edit' : 'Add weight'} ›</a>`;
+  let pi = si;
+  if (pi < 0) { pi = items.length - 1; while (pi > 0 && items[pi].val == null) pi--; }
+  const it = items[pi], editLink = d => `<a data-weight="${d}">${trendWeights.has(d) ? 'Edit' : 'Add weight'} ›</a>`;
   if (weeks) {
-    const it = items[si];
-    ro.innerHTML = si < 0 ? '' : `<b>${weekOfLabel(trendSel)}</b> · ${it.n
-      ? `${it.val.toFixed(1)} ${wUnit(u)} avg · ${it.n} weigh-in${it.n === 1 ? '' : 's'}` : 'no weigh-ins'}${it.avg != null ? ` · 4-week avg ${it.avg.toFixed(1)}` : ''}`;
-  } else ro.innerHTML = si >= 0 ? `<b>${longDayLabel(trendSel)}</b> · ${items[si].val == null ? 'no weigh-in' : `${items[si].val.toFixed(1)} ${wUnit(u)}`}${items[si].avg != null ? ` · avg ${items[si].avg.toFixed(1)}` : ''}${editLink(trendSel)}` : '';
+    setReadout(ro, `<b>${weekLabel(it.id, today)}</b> · ${it.n
+      ? `${it.val.toFixed(1)} ${wUnit(u)} avg · ${it.n} weigh-in${it.n === 1 ? '' : 's'}` : 'no weigh-ins'}${it.avg != null ? ` · 4-wk avg ${it.avg.toFixed(1)}` : ''}`, si < 0);
+  } else setReadout(ro, `<b>${dayLabel(it.id, today)}</b> · ${it.val == null ? 'no weigh-in' : `${it.val.toFixed(1)} ${wUnit(u)}`}${it.avg != null ? ` · avg ${it.avg.toFixed(1)}` : ''}${si >= 0 ? editLink(it.id) : ''}`, si < 0);
   const withAvg = items.filter(i => i.avg != null);
   const latest = latestWeight ? kgTo(latestWeight.weight_kg, u) : null;
   const sign = v => (v > 0.05 ? '+' : v < -0.05 ? '−' : '±') + Math.abs(v).toFixed(1);
@@ -387,8 +399,8 @@ function renderStackCard({ cfg, days, today, chart, ro, stats }) {
   const parts = days.map(d => (dayVal(cfg, d) === null ? null : cfg.stack.map(([k]) => trendRows.get(d)[k])));
   const items = days.map((d, i) => ({ id: d, val: dayVal(cfg, d), parts: parts[i], live: d === today }));
   drawTrendChart(chart, cfg, items, null);
-  const si = days.indexOf(trendSel);
-  ro.innerHTML = si >= 0 ? `<b>${longDayLabel(trendSel)}</b> · ${parts[si] ? cfg.stack.map(([, , lab], j) => `${lab} ${fmtNum(parts[si][j])} g`).join(' · ') : 'no entries'}${openDayLink(trendSel)}` : '';
+  const si = days.indexOf(trendSel), pi = si >= 0 ? si : days.length - 1;
+  setReadout(ro, `<b>${dayLabel(days[pi], today)}</b> · ${parts[pi] ? cfg.stack.map(([, , lab], j) => `${lab} ${fmtNum(parts[pi][j])} g`).join(' · ') : 'no entries'}${si >= 0 ? openDayLink(days[pi]) : ''}`, si < 0);
   const done = days.map((d, i) => (parts[i] && d !== today) ? parts[i] : null).filter(Boolean);
   stats.innerHTML = cfg.stack.map(([, , lab], j) => statTile(done.length ? fmtNum(mean(done.map(p => p[j]))) + ' g' : '—', `${lab.toLowerCase()}, avg a day`)).join('');
 }
@@ -409,8 +421,8 @@ function renderGoalCard({ cfg, goal, days, today, chart, ro, stats }) {
   });
   const items = days.map((d, i) => ({ id: d, val: vals[i] === null ? null : vals[i] / div, live: d === today, avg: avgs[i] === null ? null : avgs[i] / div }));
   drawTrendChart(chart, cfg, items, goal ? goal / div : null);
-  const si = days.indexOf(trendSel);
-  ro.innerHTML = si >= 0 ? `<b>${longDayLabel(trendSel)}</b> · ${vals[si] === null ? 'no entries' : fmtV(cfg, vals[si])}${openDayLink(trendSel)}` : '';
+  const si = days.indexOf(trendSel), pi = si >= 0 ? si : days.length - 1;
+  setReadout(ro, `<b>${dayLabel(days[pi], today)}</b> · ${vals[pi] === null ? 'no entries' : fmtV(cfg, vals[pi]) + (days[pi] === today ? ' so far' : '')}${si >= 0 ? openDayLink(days[pi]) : ''}`, si < 0);
   const done = vals.filter((v, i) => v !== null && days[i] !== today);
   const avg = mean(done);
   const ok = done.filter(v => cfg.dir === 'ceil' ? v <= goal : v >= goal).length;
@@ -441,13 +453,11 @@ function renderGoalYear({ cfg, goal, weeks, today, chart, ro, stats, foot }) {
   });
   drawTrendChart(chart, { ...cfg, avg: false }, items, goal ? goal / div : null);
   const met = v => cfg.dir === 'ceil' ? v <= goal : v >= goal;
-  const si = weeks.indexOf(trendSel);
-  if (si >= 0) {
-    const s = ws[si], n = s.vals.length;
-    const what = n ? [`${fmtV(cfg, s.avg)} a day`, `${n} of ${s.m} days logged`, goal ? `${s.vals.filter(met).length} ${cfg.tile.split(' ').slice(1).join(' ')}` : '']
-      .filter(Boolean).join(' · ') : s.m ? 'no entries' : 'nothing logged yet';
-    ro.innerHTML = `<b>${weekOfLabel(trendSel)}</b> · ${what}`;
-  } else ro.innerHTML = '';
+  const si = weeks.indexOf(trendSel), pi = si >= 0 ? si : weeks.length - 1;
+  const s = ws[pi], n = s.vals.length;
+  const what = n ? [`${fmtV(cfg, s.avg)} a day`, `${n}/${s.m} logged`, goal ? `${s.vals.filter(met).length} ${cfg.tile.split(' ').slice(1).join(' ')}` : '']
+    .filter(Boolean).join(' · ') : s.m ? 'no entries' : 'no full days yet';
+  setReadout(ro, `<b>${weekLabel(weeks[pi], today)}</b> · ${what}`, si < 0);
   const all = ws.flatMap(s => s.vals), avg = mean(all);
   const since = trendFirstDate && trendFirstDate > weeks[0] ? ` since ${monthYear(trendFirstDate)}` : '';
   stats.innerHTML = statTile(avg === null ? '—' : fmtV(cfg, avg), 'avg a day' + since) +
