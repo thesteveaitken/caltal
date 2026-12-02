@@ -48,7 +48,7 @@ const fmtMD = d => { const [, mo, da] = d.split('-'); return `${Number(mo)}/${da
 
 const isYear = () => trendDays === 'year';
 const thisYear = () => Number(todayStr().slice(0, 4));
-const YEAR_CARDS = ['cal', 'wt'];
+const YEAR_CARDS = ['cal', 'wt', 'pro', 'flu'];
 // A week on the Year view counts fully only with this many logged days; fewer and its bar is pale.
 const THIN_WEEK_DAYS = 3;
 
