@@ -144,7 +144,7 @@
     const alc7 = alcCard();
     q('#trendSeg [data-days="28"]').click(); await sleep(800);
     out.steps.alcLine = [alc7, alcCard()];
-    // alcohol calendar: food on 2 of the past weeks' days fills them in (dry days count as 0, totals scale to 7 days);
+    // alcohol calendar: food on 2 of the past weeks' days fills them in (dry and unlogged days count as 0, partly logged weeks get a *);
     // tapping a day, then a week total, fills the readout
     await sb.from('log_entries').insert([...Array(10)].map((_, i) => ({ date: addDays(todayStr(), -(7 + i)), food_name: 'Oats', quantity: 1, calories: 300 })));
     q('#trendSeg [data-days="28"]').click(); await sleep(500);

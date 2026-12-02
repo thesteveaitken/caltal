@@ -4,7 +4,8 @@
 // Bar charts drawn as inline SVG (no chart library). Window = last 7 or 28 days ending at
 // trendEnd. A day counts only if calories were logged (fluids and creatine also count a day
 // that only has water or creatine). Today is "in progress": drawn with a ghost up to the goal
-// and left out of averages and counts. Alcohol is bars by day on 7 days and a calendar with week totals on 4 weeks.
+// and left out of averages and counts. Alcohol is bars by day on 7 days and a calendar with week totals on 4 weeks;
+// unlike the others, its sums and averages count a day with nothing logged as 0 drinks.
 let trendDays = 7;
 let trendEnd = null;
 let trendSel = null;     // selected day (YYYY-MM-DD)
@@ -175,16 +176,17 @@ const openDayLink = d => `<a data-open="${d}">Open day ›</a>`;
 const longDayLabel = d => dayStart(d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 
 // Each renderer gets the card's parts: { card, cfg, goal, days, today, chart, ro (readout), stats, foot }.
-// A day counts only if calories were logged (no drinks = 0); unlogged days have no bar and stay out of the line.
+// Drinks logged on a day; a day with nothing logged counts as 0.
+const drinksOn = d => (trendRows.get(d) || {}).alcohol || 0;
+
+// Days with nothing logged have no bar but count as 0 in the line and the totals.
 // The line is the 7-day average of drinks a day, as on the goal charts, today left out.
 function renderAlcoholByDay({ cfg, days, today, chart, ro, stats, foot }) {
   const items = days.map(d => {
     const w = [];
     for (let k = 0; k < 7; k++) {
       const dd = addDays(d, -k);
-      if (dd === today) continue;
-      const v = dayVal(cfg, dd);
-      if (v !== null) w.push(v);
+      if (dd !== today) w.push(drinksOn(dd));
     }
     return { id: d, val: dayVal(cfg, d), live: d === today, avg: mean(w) };
   });
@@ -194,41 +196,41 @@ function renderAlcoholByDay({ cfg, days, today, chart, ro, stats, foot }) {
   const total = items.reduce((a, i) => a + (i.val || 0), 0);
   stats.innerHTML = statTile(String(+total.toFixed(1)), 'drinks, these 7 days') +
     statTile(`${items.filter(i => i.val > 0).length} of 7`, 'days with a drink');
-  foot.textContent = 'By week on the 4 weeks view.';
+  foot.textContent = (items.some(i => i.val === null && !i.live) ? 'Days with nothing logged count as 0. ' : '') +
+    'By week on the 4 weeks view.';
 }
 
-// A week's total needs this many logged days; fewer and it shows "—" and stays out of the average.
-const ALC_WEEK_MIN_DAYS = 4;
-
-// Drinks in the week starting Monday w, from the days with calories logged: { sum, n (logged days),
-// week (sum / n x 7, so a partly logged week is on the same footing as a full one) }, or null if none.
-function weekAlcohol(w) {
-  let sum = 0, n = 0;
+// Drinks in the week starting Monday w, up to today: { sum, n (logged days), gaps (past days with nothing
+// logged, which count as 0; today is not a gap) }, or null if nothing was logged that week.
+function weekAlcohol(w, today) {
+  let sum = 0, n = 0, gaps = 0;
   for (let k = 0; k < 7; k++) {
-    const r = trendRows.get(addDays(w, k));
-    if (r && r.calories > 0) { n++; sum += r.alcohol || 0; }
+    const d = addDays(w, k);
+    if (d > today) break;
+    const r = trendRows.get(d);
+    if (r && r.calories > 0) n++;
+    else if (d < today) gaps++;
+    sum += drinksOn(d);
   }
-  return n ? { sum, n, week: sum / n * 7 } : null;
+  return n ? { sum, n, gaps } : null;
 }
 
 // 4 weeks: a calendar of drinks a day (whole weeks, like creatine) with each week's total on the right.
-// A finished week's total is drinks per logged day x 7 ("~" when partly logged, "—" under ALC_WEEK_MIN_DAYS);
-// the current week shows its real total so far. "avg a week" is the mean of the finished weeks' totals.
+// A week's total is the drinks actually logged, days with nothing logged counting as 0: marked "*" when
+// some days were not logged, "—" when none were. The current week shows its total so far.
+// "avg a week" is the mean of the finished weeks' totals.
 function renderAlcoholCalendar({ cfg, days, today, chart, ro, stats, foot }) {
   const cal = calendarDays(days);
   const weeks = [];
   for (let i = 0; i < cal.length; i += 7) {
-    const w = cal[i], a = weekAlcohol(w), live = addDays(w, 6) >= today;
-    const ok = a && a.n >= ALC_WEEK_MIN_DAYS;
-    weeks.push({ id: w, a, live, val: live ? (a ? a.sum : null) : (ok ? a.week : null), part: !live && ok && a.n < 7 });
+    const w = cal[i], a = weekAlcohol(w, today), live = addDays(w, 6) >= today;
+    weeks.push({ id: w, a, live, val: a ? a.sum : null, part: !!(a && a.gaps) });
   }
   drawAlcoholCalendar(chart, cfg, cal, cal.map(d => dayVal(cfg, d)), weeks, today);
   const sw = weeks.find(w => w.id === trendSelWk), si = cal.indexOf(trendSel);
   if (sw) {
-    const n = sw.a ? sw.a.n : 0;
-    const what = sw.live ? (sw.a ? `${fmtV(cfg, sw.a.sum)} so far` : 'no entries')
-      : sw.val !== null ? `${fmtV(cfg, sw.val)}${sw.part ? ` (${fmtV(cfg, sw.a.sum)} in ${n} logged days, scaled to 7)` : ''}`
-      : n ? `${n} of 7 days logged, too few for a week total` : 'no entries';
+    const gaps = sw.part ? ` (${sw.a.gaps} ${sw.a.gaps === 1 ? 'day' : 'days'} not logged, counted as 0)` : '';
+    const what = sw.val === null ? 'no entries' : `${fmtV(cfg, sw.val)}${sw.live ? ' so far' : ''}${gaps}`;
     ro.innerHTML = `<b>Week of ${longDayLabel(sw.id)}</b> · ${what}`;
   } else if (si >= 0) {
     const v = dayVal(cfg, trendSel);
@@ -237,10 +239,10 @@ function renderAlcoholCalendar({ cfg, days, today, chart, ro, stats, foot }) {
   const done = weeks.filter(w => !w.live && w.val !== null).map(w => w.val);
   const cur = weeks.find(w => w.live), last = cur || [...weeks].reverse().find(w => w.val !== null);
   stats.innerHTML = statTile(done.length ? String(+mean(done).toFixed(1)) : '—', 'avg a week') +
-    statTile(!last || last.val === null ? '—' : String(+last.val.toFixed(1)), cur ? 'this week so far' : 'latest week');
+    statTile(!last || last.val === null ? '—' : String(+last.val.toFixed(1)) + (last.part ? '*' : ''), cur ? 'this week so far' : 'latest week');
   foot.textContent = [
-    weeks.some(w => w.part) ? '~ partly logged week, scaled to 7 days.' : '',
-    weeks.some(w => !w.live && w.a && w.val === null) ? `— fewer than ${ALC_WEEK_MIN_DAYS} days logged.` : '',
+    weeks.some(w => w.part) ? '* Not every day logged; days with nothing logged count as 0.' : '',
+    weeks.some(w => !w.live && w.val === null) ? '— nothing logged that week.' : '',
   ].filter(Boolean).join(' ');
 }
 
@@ -536,7 +538,7 @@ function drawAlcoholCalendar(el, cfg, days, vals, weeks, today) {
       if (d === trendSel) g += `<circle cx="${x}" cy="${y}" r="${rad + 3}" fill="none" stroke="var(--text)" stroke-width="1.5"/>`;
       g += `<rect class="tb-hit" data-date="${d}" x="${labW + slot * c}" y="${top}" width="${slot}" height="${rowH}"/>`;
     }
-    const t = wk.val !== null ? (wk.part ? '~' + Math.round(wk.val) : String(+wk.val.toFixed(1))) : (wk.a || !wk.live ? '—' : '');
+    const t = wk.val !== null ? String(+wk.val.toFixed(1)) + (wk.part ? '*' : '') : (wk.live ? '' : '—');
     const cls = 't-wk' + (wk.val === null || wk.live ? ' dim' : '') + (wk.id === trendSelWk ? ' sel' : '');
     g += `<text class="${cls}" x="${tx}" y="${y + 4}" text-anchor="end">${t}</text>`;
     g += `<rect class="tb-hit" data-wk="${wk.id}" x="${W - totW}" y="${top}" width="${totW}" height="${rowH}"/>`;
