@@ -90,24 +90,35 @@ function shortTime(iso) {
 }
 
 // Second line of a row: quantity when not 1, then macros (or fluid / alcohol / creatine for drinks and supplements).
+// With protein or fluids in focus, that figure moves to the right and calories come first here instead.
 function entrySub(e, qty) {
+  const focus = summaryFocus;
   const bits = [];
   if (qty !== 1) bits.push(`× ${round1(qty)}`);
-  if (e.protein || e.carbs || e.fat) bits.push(`P ${Math.round(e.protein)} · C ${Math.round(e.carbs)} · F ${Math.round(e.fat)}`);
+  if (focus !== 'cal') bits.push(`${fmtNum(e.calories)} cal`);
+  if (e.protein || e.carbs || e.fat) bits.push((focus === 'protein' ? '' : `P ${Math.round(e.protein)} · `) + `C ${Math.round(e.carbs)} · F ${Math.round(e.fat)}`);
   else {
-    if (e.fluid_ml) bits.push(`${Math.round(e.fluid_ml)} ml`);
+    if (e.fluid_ml && focus !== 'fluid') bits.push(`${Math.round(e.fluid_ml)} ml`);
     if (e.alcohol) bits.push(`${round1(e.alcohol)} drinks`);
     if (e.creatine_g) bits.push(`${round1(e.creatine_g)} g creatine`);
   }
   return bits.join(' · ');
 }
 
+// The figure at the right of a row: calories, or the focused metric (rows with none of it are dimmed).
+function rowFigure(e) {
+  if (summaryFocus === 'cal') return { html: fmtNum(e.calories), words: `${fmtNum(e.calories)} calories`, zero: false };
+  const m = FOCUS_METRICS[summaryFocus], v = e[m.key] || 0;
+  return { html: m.row(v), words: `${m.words(v)}, ${fmtNum(e.calories)} calories`, zero: Math.round(v) === 0 };
+}
+
 function entryRowHtml(e, child = false) {
+  const fig = rowFigure(e);
   return `
-    <div class="entry${child ? ' child' : ''}" data-id="${e.id}">
+    <div class="entry${child ? ' child' : ''}${fig.zero ? ' zero' : ''}" data-id="${e.id}">
       <span class="e-time">${e.eaten_at ? shortTime(e.eaten_at) : ''}</span>
-      <div class="entry-main" role="button" tabindex="0" aria-label="Edit ${escapeHtml(e.food_name)}, ${fmtNum(e.calories)} calories">
-        <div class="e-line"><span class="entry-name">${escapeHtml(e.food_name)}</span><span class="e-dots"></span><span class="entry-cal">${fmtNum(e.calories)}</span></div>
+      <div class="entry-main" role="button" tabindex="0" aria-label="Edit ${escapeHtml(e.food_name)}, ${fig.words}">
+        <div class="e-line"><span class="entry-name">${escapeHtml(e.food_name)}</span><span class="e-dots"></span><span class="entry-cal">${fig.html}</span></div>
         <span class="entry-sub">${entrySub(e, e.quantity)}</span>
       </div>
       <button class="entry-again" data-id="${e.id}" aria-label="Log ${escapeHtml(e.food_name)} again" title="Log again">${AGAIN_ICON}</button>
@@ -122,13 +133,14 @@ function groupRowHtml(key, items) {
   const open = expandedGroups.has(key);
   const last = items[items.length - 1];
   const qty = round1(sum('quantity'));
-  const agg = { protein: sum('protein'), carbs: sum('carbs'), fat: sum('fat'), fluid_ml: sum('fluid_ml'), alcohol: sum('alcohol'), creatine_g: sum('creatine_g') };
+  const agg = { calories: sum('calories'), protein: sum('protein'), carbs: sum('carbs'), fat: sum('fat'), fluid_ml: sum('fluid_ml'), alcohol: sum('alcohol'), creatine_g: sum('creatine_g') };
+  const fig = rowFigure(agg);
   const sub = [qty === items.length ? '' : `${items.length} entries`, range, entrySub(agg, 1)].filter(Boolean).join(' · ');
   const head = `
-    <div class="entry group-head${open ? ' open' : ''}" data-group="${escapeHtml(key)}">
+    <div class="entry group-head${open ? ' open' : ''}${fig.zero ? ' zero' : ''}" data-group="${escapeHtml(key)}">
       <span class="e-time">${last.eaten_at ? shortTime(last.eaten_at) : ''}</span>
-      <div class="entry-main" role="button" tabindex="0" aria-expanded="${open}" aria-label="${escapeHtml(last.food_name)} × ${qty}, ${fmtNum(sum('calories'))} calories, ${open ? 'collapse' : 'expand'}">
-        <div class="e-line"><span class="entry-name">${escapeHtml(last.food_name)} × ${qty}</span><span class="group-chev" aria-hidden="true">›</span><span class="e-dots"></span><span class="entry-cal">${fmtNum(sum('calories'))}</span></div>
+      <div class="entry-main" role="button" tabindex="0" aria-expanded="${open}" aria-label="${escapeHtml(last.food_name)} × ${qty}, ${fig.words}, ${open ? 'collapse' : 'expand'}">
+        <div class="e-line"><span class="entry-name">${escapeHtml(last.food_name)} × ${qty}</span><span class="group-chev" aria-hidden="true">›</span><span class="e-dots"></span><span class="entry-cal">${fig.html}</span></div>
         <span class="entry-sub">${sub}</span>
       </div>
       <button class="entry-again" data-id="${last.id}" aria-label="Log ${escapeHtml(last.food_name)} again" title="Log again">${AGAIN_ICON}</button>
@@ -138,6 +150,8 @@ function groupRowHtml(key, items) {
 
 function renderEntries() {
   const list = $('entryList');
+  const focus = summaryFocusNow();
+  list.classList.toggle('focus', focus !== 'cal');
   if (!entries.length) {
     list.innerHTML = currentDate === todayStr()
       ? '<div class="empty-state"><b>Nothing logged yet</b>Search for a food, or tap a quick-add.</div>'
@@ -157,10 +171,20 @@ function renderEntries() {
   const blocks = [];
   entries.forEach(e => {
     const items = byKey.get(keyOf(e));
-    if (items.length === 1) blocks.push(entryRowHtml(e));
-    else if (items[items.length - 1] === e) blocks.push(groupRowHtml(keyOf(e), items));
+    if (items.length === 1) blocks.push({ html: entryRowHtml(e), items });
+    else if (items[items.length - 1] === e) blocks.push({ html: groupRowHtml(keyOf(e), items), items });
   });
-  list.innerHTML = blocks.join('');
+  // Protein or fluids in focus: most first (a group by its total), ties in the order eaten.
+  // Array sort is stable and the blocks start in time order, so ties keep it.
+  let cap = '';
+  if (focus !== 'cal') {
+    const m = FOCUS_METRICS[focus];
+    const val = b => b.items.reduce((a, e) => a + (e[m.key] || 0), 0);
+    const first = b => entries.indexOf(b.items[0]);
+    blocks.sort((a, b) => val(b) - val(a) || first(a) - first(b));
+    cap = `<div class="list-cap">Most ${m.name} first</div>`;
+  }
+  list.innerHTML = cap + blocks.map(b => b.html).join('');
 
   list.querySelectorAll('.group-head').forEach(el => {
     el.addEventListener('click', () => {

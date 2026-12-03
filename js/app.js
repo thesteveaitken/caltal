@@ -80,7 +80,7 @@ function switchView(view) {
   $('tabTrends').classList.toggle('active', view === 'trends');
   $('hdrToday').classList.toggle('active', view === 'today');
   $('hdrTrends').classList.toggle('active', view === 'trends');
-  if (view === 'trends') loadTrends();
+  if (view === 'trends') { setSummaryFocus('cal'); loadTrends(); } // Today comes back to calories
 }
 $('tabToday').addEventListener('click', () => switchView('today'));
 $('tabTrends').addEventListener('click', () => switchView('trends'));

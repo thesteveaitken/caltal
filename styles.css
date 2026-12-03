@@ -131,6 +131,7 @@ header {
 .hero-left-n { display: block; font-family: var(--font-num); font-size: 26px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
 .hero-left-l { font-size: 12.5px; color: var(--text-dim); }
 .hero.over .num, .hero.over .hero-left-n { color: var(--danger); }
+.hero.met .num, .hero.met .hero-left-n { color: var(--accent-text); } /* protein or fluids goal reached */
 .tally { min-height: 50px; }
 .tally svg { display: block; overflow: visible; }
 .tl-ghost { fill: var(--ghost); }
@@ -147,10 +148,16 @@ header {
 .g-bar { height: 3px; border-radius: 2px; background: var(--ghost); margin-top: 3px; overflow: hidden; }
 .g-bar i { display: block; height: 100%; background: var(--text); border-radius: 2px; transition: width 0.3s ease; }
 .g-cell.done .g-bar i { background: var(--accent); }
-/* Padding with a matching negative margin, so the hover/press highlight has room without moving the text. */
-.g-weight { background: none; border: 0; padding: 4px 6px; margin: -4px -6px; font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: 6px; align-items: flex-start; }
-.g-weight:active { background: var(--accent-dim); }
-@media (hover: hover) { .g-weight:hover { background: var(--accent-dim); } }
+.g-cell.over .g-v { color: var(--danger); }
+.g-cell.over .g-bar i { background: var(--danger); }
+/* Padding with a matching negative margin, so the hover/press highlight has room without moving the text.
+   Weight opens its sheet; protein, fluids and calories (.g-tap) switch the summary's focus. */
+.g-weight, .g-tap { background: none; border: 0; padding: 4px 6px; margin: -4px -6px; font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: 6px; align-items: stretch; }
+.g-weight { align-items: flex-start; }
+.g-weight:active, .g-tap:active { background: var(--accent-dim); }
+@media (hover: hover) { .g-weight:hover, .g-tap:hover { background: var(--accent-dim); } }
+.g-tap .g-l { display: inline-flex; align-items: center; gap: 3px; }
+.g-chev { font-size: 15px; line-height: 1; }
 .g-weight .g-l { display: inline-flex; align-items: center; gap: 4px; }
 .g-ico { width: 12px; height: 12px; flex-shrink: 0; }
 .g-weight.est .g-v { color: var(--text-dim); }
@@ -173,6 +180,7 @@ header {
 .entry-name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .e-dots { flex: 1 1 12px; min-width: 12px; border-bottom: 2px dotted var(--border); transform: translateY(-4px); }
 .entry-cal { font-family: var(--font-num); font-size: 21px; font-weight: 600; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.entry-cal small { font-size: 15px; font-weight: 500; color: var(--text-dim); margin-left: 1px; }
 .entry-sub { font-size: 12.5px; color: var(--text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .entry-again {
   width: 40px; height: 44px; flex-shrink: 0; background: none; border: none; color: var(--text-dim);
@@ -184,6 +192,13 @@ header {
 .group-head.open .group-chev { transform: rotate(90deg); }
 .group-children { display: flex; flex-direction: column; margin-left: 48px; padding-left: 10px; border-left: 1px solid var(--border); }
 .group-children .e-time { width: 42px; }
+/* Sorted by protein or fluids: a caption says so, top-level rows drop the time column (the order is
+   no longer by time; a group's sub line still has its range, and its open children keep theirs), and
+   rows with none of it sink to the bottom, dimmed. */
+.list-cap { padding: 8px 0 4px; font-size: 12.5px; font-weight: 500; color: var(--text-dim); }
+.entry-list.focus > .entry > .e-time, .entry-list.focus > .entry-group > .group-head > .e-time { display: none; }
+.entry-list.focus .group-children { margin-left: 4px; }
+.entry.zero .entry-name, .entry.zero .entry-cal { color: var(--text-dim); font-weight: 500; }
 
 .empty-state { padding: 18px 0 8px; color: var(--text-dim); font-size: 14px; line-height: 1.4; }
 .empty-state b { display: block; font-family: var(--font-num); font-size: 21px; font-weight: 600; color: var(--text); }

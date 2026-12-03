@@ -12,6 +12,7 @@ let goals = { ...DEFAULT_GOALS };
 function resetGoalsState() {
   goals = { ...DEFAULT_GOALS };
   profile = undefined;
+  summaryFocus = 'cal';
 }
 
 async function loadGoals() {
@@ -31,44 +32,111 @@ async function loadGoals() {
   renderTotals();
 }
 
-function renderTotals() {
-  const t = entries.reduce((a, e) => {
-    a.cal += e.calories; a.p += e.protein; a.c += e.carbs; a.f += e.fat;
-    a.fluid += e.fluid_ml || 0; a.cr += e.creatine_g || 0;
-    return a;
-  }, { cal: 0, p: 0, c: 0, f: 0, fluid: 0, cr: 0 });
+// Which figure leads the summary. Tapping Protein or Fluids in the goal grid puts that metric in the
+// hero and the tally and sorts the entry list by it, most first; its cell becomes a Calories cell,
+// and tapping that (or Escape) goes back. It stays while switching days; opening Trends resets it.
+// Only these two: they are what people chase, and the tally needs a goal to count towards
+// (protein with its goal off still works, counted against GOAL_STARTERS.protein).
+let summaryFocus = 'cal';
+const litres = ml => +(ml / 1000).toFixed(2);
+const FOCUS_METRICS = {
+  protein: {
+    key: 'protein', label: 'Protein', name: 'protein', goal: () => goals.protein, ok: () => true,
+    hero: v => fmtNum(v), of: g => g ? `/ ${g}g` : 'g', diff: d => `${fmtNum(d)}g`,
+    row: v => `${Math.round(v)}<small>g</small>`, words: v => `${Math.round(v)} grams protein`,
+  },
+  fluid: {
+    key: 'fluid_ml', label: 'Fluids', name: 'fluids', goal: () => goals.fluid_ml, ok: () => !!goals.fluid_ml,
+    hero: v => String(litres(v)), of: g => `/ ${litres(g)}L`, diff: d => `${litres(d)}L`,
+    row: v => `${Math.round(v)}<small>ml</small>`, words: v => `${Math.round(v)} ml fluids`,
+  },
+};
+// The focus, falling back to calories if its goal has been switched off.
+function summaryFocusNow() {
+  if (summaryFocus !== 'cal' && !FOCUS_METRICS[summaryFocus].ok()) summaryFocus = 'cal';
+  return summaryFocus;
+}
+function setSummaryFocus(f) {
+  if (f === summaryFocus) return;
+  summaryFocus = f;
+  renderTotals();
+  renderEntries();
+}
 
-  // Hero: calories so far, large; left or over, secondary. With no calorie goal, just the number.
+function renderTotals() {
+  const before = summaryFocus;
+  const focus = summaryFocusNow();
+  if (focus !== before) renderEntries();
+  const t = entries.reduce((a, e) => {
+    a.cal += e.calories; a.protein += e.protein; a.c += e.carbs; a.f += e.fat;
+    a.fluid_ml += e.fluid_ml || 0; a.cr += e.creatine_g || 0;
+    return a;
+  }, { cal: 0, protein: 0, c: 0, f: 0, fluid_ml: 0, cr: 0 });
+
+  // Hero: the focused figure so far, large; left or over, secondary.
+  // Calories are a ceiling (over is crimson); protein and fluids are floors (over is fine, plain).
   const goal = goals.calories;
-  $('totalCal').textContent = fmtNum(t.cal);
-  $('calGoal').textContent = goal ? '/ ' + fmtNum(goal) : 'cal';
   const leftWrap = $('calLeftWrap');
-  show(leftWrap, !!goal);
-  if (goal) {
-    const remaining = Math.round(goal - t.cal);
-    $('calLeft').textContent = Math.abs(remaining).toLocaleString();
-    $('calLeftLabel').textContent = remaining < 0 ? 'over' : 'left';
+  const hero = $('hero');
+  hero.classList.remove('over', 'met');
+  if (focus === 'cal') {
+    $('totalCal').textContent = fmtNum(t.cal);
+    $('calGoal').textContent = goal ? '/ ' + fmtNum(goal) : 'cal';
+    show(leftWrap, !!goal);
+    if (goal) {
+      const remaining = Math.round(goal - t.cal);
+      $('calLeft').textContent = Math.abs(remaining).toLocaleString();
+      $('calLeftLabel').textContent = remaining < 0 ? 'over' : 'left';
+    }
+    hero.classList.toggle('over', !!goal && t.cal > goal);
+    tallyState = { val: t.cal, goal, floor: false, unset: 2000,
+      words: goal ? `${fmtNum(t.cal)} of ${fmtNum(goal)} calories` : `${fmtNum(t.cal)} calories` };
+  } else {
+    const m = FOCUS_METRICS[focus], v = t[m.key], g = m.goal();
+    $('totalCal').textContent = m.hero(v);
+    $('calGoal').textContent = m.of(g);
+    show(leftWrap, !!g);
+    if (g) {
+      const over = m.diff(v - g);
+      const met = v >= g;
+      $('calLeft').textContent = !met ? m.diff(g - v) : parseFloat(over) > 0 ? over : 'Done';
+      $('calLeftLabel').textContent = !met ? 'left' : parseFloat(over) > 0 ? 'over' : '';
+      hero.classList.toggle('met', met);
+    }
+    tallyState = { val: v, goal: g, floor: true, unset: GOAL_STARTERS.protein,
+      words: `${m.label} ${m.hero(v)}${g ? ' ' + m.of(g) : m.of(g)}` };
   }
-  $('hero').classList.toggle('over', !!goal && t.cal > goal);
-  tallyState = { cal: t.cal, goal };
   renderTally();
 
   // Goal grid: goals that are on (with a progress bar), then plain figures with no goal.
-  const cell = (label, fig, val, target) => {
-    if (!target) return `<div class="g-cell"><span class="g-l">${label}</span><span class="g-v">${fig}</span></div>`;
-    const done = val >= target;
-    return `<div class="g-cell${done ? ' done' : ''}"><span class="g-l">${label}</span><span class="g-v">${fig}</span>` +
-      `<div class="g-bar"><i style="width:${Math.min(100, val / target * 100)}%"></i></div></div>`;
+  // Protein and fluids are buttons that focus the summary on them; the focused one is
+  // replaced, in place, by a Calories button that goes back.
+  const cell = (label, fig, val, target, o = {}) => {
+    const done = !!target && !o.ceiling && val >= target;
+    const over = !!target && o.ceiling && val > target;
+    const bar = target ? `<div class="g-bar"><i style="width:${Math.min(100, val / target * 100)}%"></i></div>` : '';
+    const cls = `g-cell${done ? ' done' : ''}${over ? ' over' : ''}`;
+    if (!o.focus) return `<div class="${cls}"><span class="g-l">${label}</span><span class="g-v">${fig}</span>${bar}</div>`;
+    return `<button type="button" class="${cls} g-tap" data-focus="${o.focus}" aria-label="${o.aria}">` +
+      `<span class="g-l">${label}<span class="g-chev" aria-hidden="true">›</span></span><span class="g-v">${fig}</span>${bar}</button>`;
   };
-  const litres = ml => +(ml / 1000).toFixed(2);
+  const calCell = () => cell('Calories', goal ? `${fmtNum(t.cal)}<small>/${fmtNum(goal)}</small>` : `${fmtNum(t.cal)}<small> cal</small>`,
+    t.cal, goal, { focus: 'cal', ceiling: true, aria: `Calories ${goal ? `${fmtNum(t.cal)} of ${fmtNum(goal)}` : fmtNum(t.cal)}. Show calories` });
+  const proteinCell = () => focus === 'protein' ? calCell() : goals.protein
+    ? cell('Protein', `${Math.round(t.protein)}<small>/${goals.protein}g</small>`, t.protein, goals.protein,
+      { focus: 'protein', aria: `Protein ${Math.round(t.protein)} of ${goals.protein} grams. Show where it came from` })
+    : cell('Protein', `${Math.round(t.protein)}<small> g</small>`, 0, 0,
+      { focus: 'protein', aria: `Protein ${Math.round(t.protein)} grams. Show where it came from` });
   const cells = [];
-  if (goals.protein) cells.push(cell('Protein', `${Math.round(t.p)}<small>/${goals.protein}g</small>`, t.p, goals.protein));
-  if (goals.fluid_ml) cells.push(cell('Fluids', `${litres(t.fluid)}<small>/${litres(goals.fluid_ml)}L</small>`, t.fluid, goals.fluid_ml));
+  if (goals.protein) cells.push(proteinCell());
+  if (goals.fluid_ml) cells.push(focus === 'fluid' ? calCell()
+    : cell('Fluids', `${litres(t.fluid_ml)}<small>/${litres(goals.fluid_ml)}L</small>`, t.fluid_ml, goals.fluid_ml,
+      { focus: 'fluid', aria: `Fluids ${litres(t.fluid_ml)} of ${litres(goals.fluid_ml)} litres. Show where they came from` }));
   if (goals.creatine_g) {
     const fig = t.cr >= goals.creatine_g ? `Done<small> ${round1(t.cr)}g</small>` : `${round1(t.cr)}<small>/${goals.creatine_g}g</small>`;
     cells.push(cell('Creatine', fig, t.cr, goals.creatine_g));
   }
-  if (!goals.protein) cells.push(cell('Protein', `${Math.round(t.p)}<small> g</small>`));
+  if (!goals.protein) cells.push(proteinCell());
   cells.push(cell('Carbs', `${Math.round(t.c)}<small> g</small>`));
   cells.push(cell('Fat', `${Math.round(t.f)}<small> g</small>`));
   // Weight only for people who use it (a weigh-in or a goal weight), the same rule as its Trends card.
@@ -76,7 +144,21 @@ function renderTotals() {
   $('goalGrid').innerHTML = cells.join('');
 }
 $('goalGrid').addEventListener('click', ev => {
-  if (ev.target.closest('[data-weight-open]')) openWeight(currentDate);
+  if (ev.target.closest('[data-weight-open]')) { openWeight(currentDate); return; }
+  const tap = ev.target.closest('[data-focus]');
+  if (!tap) return;
+  const at = [...$('goalGrid').children].indexOf(tap);
+  const keyboard = tap.matches(':focus-visible');
+  setSummaryFocus(tap.dataset.focus === summaryFocus ? 'cal' : tap.dataset.focus);
+  // The cell was replaced: a keyboard user keeps focus on whatever now sits in its place.
+  const now = $('goalGrid').children[at];
+  if (keyboard && now && now.matches('button')) now.focus({ preventScroll: true });
+});
+// Escape goes back to calories when nothing else is open (sheets, the menu, the search screen).
+document.addEventListener('keydown', ev => {
+  if (ev.key !== 'Escape' || summaryFocus === 'cal' || $('view-today').hidden) return;
+  if (document.querySelector('.sheet-overlay.open') || !$('profileMenu').hidden || document.body.classList.contains('adding')) return;
+  setSummaryFocus('cal');
 });
 
 // ---------- Tally ----------
@@ -84,19 +166,21 @@ $('goalGrid').addEventListener('click', ev => {
 // The 20 take two thirds of the width, so up to 150% fits on one line; beyond that it wraps.
 // The mark in progress fills from the bottom. Past the goal, marks turn the "over" colour and a
 // thin marker shows where the goal was. With no calorie goal, marks are counted against 2,000,
-// stay amber and get no marker.
+// stay amber and get no marker. With protein or fluids in focus the 20 marks reach that goal; past
+// it marks stay amber (a floor, not a limit) and the marker still shows where the goal was.
 const TALLY_MARKS = 20;
-let tallyState = { cal: 0, goal: null };
+let tallyState = { val: 0, goal: null, floor: false, unset: 2000, words: '' };
 let tallyWidth = 0;
 function renderTally() {
   const el = $('tally');
   const W = el.clientWidth || 350;
   tallyWidth = el.clientWidth;
-  const { cal, goal } = tallyState;
+  const { val, goal, floor, unset, words } = tallyState;
   const big = W > 450;
   const N = TALLY_MARKS, perRow = N * 1.5 / 5;
   const gap = big ? 18 : 12, H = big ? 46 : 38, sw = big ? 4.5 : 3.5, rowGap = 12, pad = 6;
-  const m = cal / ((goal || 2000) / N);
+  const m = val / ((goal || unset) / N);
+  const pastCls = !goal ? 'tl-on' : floor ? 'tl-on' : 'tl-over';
   const slot = (W - (perRow - 1) * gap) / perRow;
   const oh = Math.round(slot * 0.2), cw = slot - 2 * oh;
   const ang = 26, len = (cw + oh * 1.6) / Math.cos(ang * Math.PI / 180);
@@ -114,17 +198,17 @@ function renderTally() {
       if (f > 0) anyFill = true;
       const x = gx + oh + p * (cw - sw) / 3;
       if (inGoal) parts.push(r('tl-ghost', x, gy, sw, H));
-      if (f > 0) parts.push(r(!inGoal && goal ? 'tl-over' : 'tl-on', x, gy + H * (1 - f), sw, H * f));
+      if (f > 0) parts.push(r(!inGoal ? pastCls : 'tl-on', x, gy + H * (1 - f), sw, H * f));
     }
     const i5 = g * 5 + 4, f5 = clamp(m - i5), in5 = i5 < N;
     const cx = gx + slot / 2, cy = gy + H / 2, rot = ` transform="rotate(${-ang} ${cx.toFixed(1)} ${cy.toFixed(1)})"`;
     if (in5 && !anyFill) parts.push(r('tl-ghost', cx - len / 2, cy - sw / 2, len, sw, rot));
-    if (f5 > 0) parts.push(r(!in5 && goal ? 'tl-over' : 'tl-strike', cx - len / 2, cy - sw / 2, len * f5, sw, rot));
+    if (f5 > 0) parts.push(r(!in5 && goal && !floor ? 'tl-over' : 'tl-strike', cx - len / 2, cy - sw / 2, len * f5, sw, rot));
   }
   if (goal && m > N) parts.push(r('tl-marker', 4 * slot + 3 * gap + gap / 2 - 1, pad - 5, 2, H + 10));
   const h = pad * 2 + rows * H + (rows - 1) * rowGap;
   el.innerHTML = `<svg width="${W}" height="${h}" viewBox="0 0 ${W} ${h}" aria-hidden="true">${parts.join('')}</svg>`;
-  el.setAttribute('aria-label', goal ? `${fmtNum(cal)} of ${fmtNum(goal)} calories` : `${fmtNum(cal)} calories`);
+  el.setAttribute('aria-label', words);
 }
 new ResizeObserver(() => {
   if ($('tally').clientWidth !== tallyWidth) renderTally();

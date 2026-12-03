@@ -94,10 +94,28 @@
     await until(() => !q('#weightOverlay').classList.contains('open'), 'weight saved');
     await sleep(600);
     snap('afterGoals');
+    // summary focus: Protein leads the hero and tally, the list sorts by it (most first, zeros last);
+    // it stays across days, Fluids swaps straight to fluids, Calories and Escape go back
+    const tapFocus = f => { const b = q(`#goalGrid [data-focus="${f}"]`); if (b) b.click(); }; // HEAD before this feature has none
+    const focusBits = () => [q('#hero').className, q('#calGoal').textContent, q('#calLeftLabel').textContent, q('#entryList').className];
+    tapFocus('protein'); await sleep(100);
+    snap('focusProtein');
+    q('#prevDay').click(); await sleep(400);
+    const focusYesterday = [...focusBits(), clean(q('#entryList').innerHTML)];
+    q('#nextDay').click(); await sleep(400);
+    tapFocus('fluid'); await sleep(100);
+    snap('focusFluid');
+    tapFocus('cal'); await sleep(100);
+    const focusBack = focusBits();
+    tapFocus('protein'); await sleep(100);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await sleep(100);
+    const focusEsc = focusBits();
+    out.steps.focusNav = [focusYesterday, focusBack, focusEsc];
     // previous day and back
     q('#prevDay').click(); await sleep(400);
     out.steps.yesterday = [q('#dateLabel').textContent, clean(q('#entryList').innerHTML), clean(q('#goalGrid').innerHTML)];
     q('#nextDay').click(); await sleep(400);
+    tapFocus('protein'); await sleep(100); // left on: opening Trends resets it
     // trends
     q('#tabTrends').click();
     await until(() => document.querySelectorAll('#trendCards svg').length >= 5, 'trends');
@@ -186,6 +204,7 @@
     q('#quickGrid button').click(); await sleep(1200);
     const flashed2 = q('#entryList .flash');
     out.steps.scrollKeep = [...kept, !!flashed2 && inView(flashed2), window.scrollY > 0];
+    out.steps.focusAfterTrends = [q('#entryList').className, q('#calGoal').textContent];
   } catch (e) { out.errors.push('test threw: ' + e.message + ' ' + (e.stack || '').split('\n')[1]); }
   const pre = document.createElement('pre'); pre.id = '__out'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
   document.title = 'DONE';
