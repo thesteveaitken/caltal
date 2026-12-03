@@ -167,8 +167,9 @@ document.addEventListener('keydown', ev => {
 // The 20 take two thirds of the width, so up to 150% fits on one line; beyond that it wraps.
 // The mark in progress fills from the bottom. Past the goal, marks turn the "over" colour and a
 // thin marker shows where the goal was. With no calorie goal, marks are counted against 2,000,
-// stay amber and get no marker. With protein or fluids in focus the 20 marks reach that goal; past
-// it marks stay amber (a floor, not a limit) and the marker still shows where the goal was.
+// stay amber and get no marker. With protein or fluids in focus the 20 marks reach that goal: they are
+// ink until it is met, then all amber (amber means a good state, as on Trends: under a limit, or at a
+// floor goal); past it they stay amber and the marker still shows where the goal was.
 const TALLY_MARKS = 20;
 let tallyState = { val: 0, goal: null, floor: false, unset: 2000, words: '' };
 let tallyWidth = 0;
@@ -182,6 +183,8 @@ function renderTally() {
   const gap = big ? 18 : 12, H = big ? 46 : 38, sw = big ? 4.5 : 3.5, rowGap = 12, pad = 6;
   const m = val / ((goal || unset) / N);
   const pastCls = !goal ? 'tl-on' : floor ? 'tl-on' : 'tl-over';
+  // A floor goal not yet met is ink, like its grid bar and the dark cap on Trends; reaching it turns every mark amber.
+  const onCls = floor && goal && val < goal ? 'tl-ink' : 'tl-on';
   const slot = (W - (perRow - 1) * gap) / perRow;
   const oh = Math.round(slot * 0.2), cw = slot - 2 * oh;
   const ang = 26, len = (cw + oh * 1.6) / Math.cos(ang * Math.PI / 180);
@@ -199,7 +202,7 @@ function renderTally() {
       if (f > 0) anyFill = true;
       const x = gx + oh + p * (cw - sw) / 3;
       if (inGoal) parts.push(r('tl-ghost', x, gy, sw, H));
-      if (f > 0) parts.push(r(!inGoal ? pastCls : 'tl-on', x, gy + H * (1 - f), sw, H * f));
+      if (f > 0) parts.push(r(!inGoal ? pastCls : onCls, x, gy + H * (1 - f), sw, H * f));
     }
     const i5 = g * 5 + 4, f5 = clamp(m - i5), in5 = i5 < N;
     const cx = gx + slot / 2, cy = gy + H / 2, rot = ` transform="rotate(${-ang} ${cx.toFixed(1)} ${cy.toFixed(1)})"`;

@@ -137,6 +137,7 @@ header {
 .tally svg { display: block; overflow: visible; }
 .tl-ghost { fill: var(--ghost); }
 .tl-on { fill: var(--accent); }
+.tl-ink { fill: var(--text); } /* protein or fluids, goal not met yet */
 .tl-over { fill: var(--danger); }
 .tl-strike { fill: var(--text); }
 .tl-marker { fill: var(--text-dim); }
