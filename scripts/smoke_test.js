@@ -97,7 +97,7 @@
     // summary focus: Protein leads the hero and tally, the list sorts by it (most first, zeros last);
     // it stays across days, Fluids swaps straight to fluids, Calories and Escape go back
     const tapFocus = f => { const b = q(`#goalGrid [data-focus="${f}"]`); if (b) b.click(); }; // HEAD before this feature has none
-    const focusBits = () => [q('#hero').className, q('#calGoal').textContent, q('#calLeftLabel').textContent, q('#entryList').className];
+    const focusBits = () => [(q('#heroLabel') || {}).textContent, q('#hero').className, q('#calGoal').textContent, q('#calLeftLabel').textContent, q('#entryList').className];
     tapFocus('protein'); await sleep(100);
     snap('focusProtein');
     q('#prevDay').click(); await sleep(400);

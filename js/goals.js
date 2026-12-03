@@ -79,6 +79,7 @@ function renderTotals() {
   const leftWrap = $('calLeftWrap');
   const hero = $('hero');
   hero.classList.remove('over', 'met');
+  $('heroLabel').textContent = focus === 'cal' ? 'Calories' : FOCUS_METRICS[focus].label;
   if (focus === 'cal') {
     $('totalCal').textContent = fmtNum(t.cal);
     $('calGoal').textContent = goal ? '/ ' + fmtNum(goal) : 'cal';
