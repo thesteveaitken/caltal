@@ -120,7 +120,7 @@ function renderTotals() {
     return `<button type="button" class="${cls} g-tap" data-focus="${o.focus}" aria-label="${o.aria}">` +
       `<span class="g-l">${label}<span class="g-chev" aria-hidden="true">›</span></span><span class="g-v">${fig}</span>${bar}</button>`;
   };
-  const calCell = () => cell('Calories', goal ? `${fmtNum(t.cal)}<small>/${fmtNum(goal)}</small>` : `${fmtNum(t.cal)}<small> cal</small>`,
+  const calCell = () => cell('Calories', goal ? `${fmtNum(t.cal)}<small class="g-of">/${fmtNum(goal)}</small>` : `${fmtNum(t.cal)}<small> cal</small>`,
     t.cal, goal, { focus: 'cal', ceiling: true, aria: `Calories ${goal ? `${fmtNum(t.cal)} of ${fmtNum(goal)}` : fmtNum(t.cal)}. Show calories` });
   const proteinCell = () => focus === 'protein' ? calCell() : goals.protein
     ? cell('Protein', `${Math.round(t.protein)}<small>/${goals.protein}g</small>`, t.protein, goals.protein,
@@ -130,7 +130,7 @@ function renderTotals() {
   const cells = [];
   if (goals.protein) cells.push(proteinCell());
   if (goals.fluid_ml) cells.push(focus === 'fluid' ? calCell()
-    : cell('Fluids', `${litres(t.fluid_ml)}<small>/${litres(goals.fluid_ml)}L</small>`, t.fluid_ml, goals.fluid_ml,
+    : cell('Fluids', `${litres(t.fluid_ml)}<small><span class="g-of">/${litres(goals.fluid_ml)}</span>L</small>`, t.fluid_ml, goals.fluid_ml,
       { focus: 'fluid', aria: `Fluids ${litres(t.fluid_ml)} of ${litres(goals.fluid_ml)} litres. Show where they came from` }));
   if (goals.creatine_g) {
     const fig = t.cr >= goals.creatine_g ? `Done<small> ${round1(t.cr)}g</small>` : `${round1(t.cr)}<small>/${goals.creatine_g}g</small>`;
