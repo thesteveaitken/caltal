@@ -205,6 +205,25 @@
     const flashed2 = q('#entryList .flash');
     out.steps.scrollKeep = [...kept, !!flashed2 && inView(flashed2), window.scrollY > 0];
     out.steps.focusAfterTrends = [q('#entryList').className, q('#calGoal').textContent];
+    // coming back after midnight: pretend the screen was last brought up to date yesterday, viewing
+    // yesterday. With a sheet open it waits; once the sheet closes it moves to today. Then, after
+    // 5+ minutes away on the same day, an entry logged elsewhere shows up.
+    const yest = addDays(todayStr(), -1);
+    shownToday = yest; currentDate = yest; refreshDateUI(); await sleep(600);
+    const rollLabel = () => q('#dateLabel').textContent;
+    const r0 = [rollLabel(), nEntries()];
+    q('#menuGoals').click(); await sleep(200);
+    window.dispatchEvent(new Event('focus')); await sleep(400);
+    const r1 = rollLabel();
+    q('#goalsOverlay .sheet-head .icon-btn[aria-label="Close"]').click(); await sleep(800);
+    const r2 = [rollLabel(), nEntries()];
+    await sb.from('log_entries').insert([{ date: todayStr(), food_name: 'Elsewhere', quantity: 1, calories: 50 }]);
+    const n3 = nEntries();
+    window.dispatchEvent(new Event('focus')); await sleep(400);
+    const r3 = nEntries() === n3;
+    hiddenAt = Date.now() - 6 * 60 * 1000;
+    window.dispatchEvent(new Event('focus')); await sleep(800);
+    out.steps.dayRollover = [r0, r1, r2, r3, nEntries() === n3 + 1];
   } catch (e) { out.errors.push('test threw: ' + e.message + ' ' + (e.stack || '').split('\n')[1]); }
   const pre = document.createElement('pre'); pre.id = '__out'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
   document.title = 'DONE';
