@@ -198,6 +198,13 @@ function renderTrends() {
   box.querySelectorAll('.trend-card').forEach(renderTrendCard);
 }
 
+// Redraw the cards already on screen (a new selection or width) without rebuilding them. renderTrends()
+// empties every shell, then the first chart measures its width, which lays out a page short enough that
+// iOS Safari scrolls back to the top; here the other cards stay full while each one is redrawn.
+function refillTrendCards() {
+  $('trendCards').querySelectorAll('.trend-card').forEach(card => { delete card.dataset.hover; renderTrendCard(card); });
+}
+
 // Fill one card (its shell already in place) for the current window and selection.
 function renderTrendCard(card) {
   const cfg = TREND_CARDS.find(c => c.id === card.dataset.card);
@@ -797,7 +804,7 @@ $('trendCards').addEventListener('click', ev => {
   if (!hit) return;
   if (hit.dataset.wk) { trendSelWk = trendSelWk === hit.dataset.wk ? null : hit.dataset.wk; trendSel = null; }
   else { trendSel = trendSel === hit.dataset.date ? null : hit.dataset.date; trendSelWk = null; }
-  renderTrends();
+  refillTrendCards();
 });
 // Desktop hover: pointing at a bar, dot or week previews it in that card (readout and outline) as a tap
 // would; leaving the card puts back the pinned selection. Phones have only taps.
@@ -846,6 +853,6 @@ let trendResizeTimer = null;
 window.addEventListener('resize', () => {
   clearTimeout(trendResizeTimer);
   trendResizeTimer = setTimeout(() => {
-    if (trendsVisible()) renderTrends();
+    if (trendsVisible()) refillTrendCards();
   }, 150);
 });

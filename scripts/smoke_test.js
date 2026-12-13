@@ -224,6 +224,15 @@
     hiddenAt = Date.now() - 6 * 60 * 1000;
     window.dispatchEvent(new Event('focus')); await sleep(800);
     out.steps.dayRollover = [r0, r1, r2, r3, nEntries() === n3 + 1];
+    // Trends: tapping a day in a card lower down keeps the page where it is
+    q('#tabTrends').click(); await sleep(800);
+    const lastCard = [...document.querySelectorAll('#trendCards .trend-card')].pop();
+    lastCard.scrollIntoView(); await sleep(200);
+    const y0 = window.scrollY;
+    const hit = lastCard.querySelector('.tb-hit');
+    hit.dispatchEvent(new MouseEvent('click', { bubbles: true })); await sleep(300);
+    out.steps.trendTapScroll = [y0 > 0, window.scrollY === y0,
+      !!document.querySelector(`#trendCards [data-card="${lastCard.dataset.card}"] .trend-readout`).textContent.trim()];
   } catch (e) { out.errors.push('test threw: ' + e.message + ' ' + (e.stack || '').split('\n')[1]); }
   const pre = document.createElement('pre'); pre.id = '__out'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
   document.title = 'DONE';
