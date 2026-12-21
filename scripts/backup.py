@@ -55,6 +55,7 @@ TABLES = {
     "favourites":    ["user_id", "food_id"],
     "log_entries":   ["id"],
     "goals":         ["user_id"],
+    "goal_history":  ["user_id", "start_date"],
     "quick_adds":    ["user_id", "slot"],
     "profiles":      ["user_id"],
     "daily_metrics": ["user_id", "date"],

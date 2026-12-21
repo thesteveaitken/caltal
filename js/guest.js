@@ -9,7 +9,7 @@
 const GUEST_ID = 'guest';
 const GUEST_STORE_KEY = 'caltal_guest_v1';
 const STD_FOODS_KEY = 'caltal_std_foods_v1';
-const GUEST_TABLES = ['foods', 'favourites', 'log_entries', 'goals', 'quick_adds', 'profiles', 'daily_metrics'];
+const GUEST_TABLES = ['foods', 'favourites', 'log_entries', 'goals', 'goal_history', 'quick_adds', 'profiles', 'daily_metrics'];
 
 function makeLocalClient() {
   let store = {};
@@ -25,13 +25,14 @@ function makeLocalClient() {
   };
   const fail = (code, message) => ({ data: null, error: { code, message } });
 
-  const KEYS = { favourites: ['user_id', 'food_id'], goals: ['user_id'], profiles: ['user_id'], daily_metrics: ['user_id', 'date'], quick_adds: ['user_id', 'slot'] };
+  const KEYS = { favourites: ['user_id', 'food_id'], goals: ['user_id'], goal_history: ['user_id', 'start_date'], profiles: ['user_id'], daily_metrics: ['user_id', 'date'], quick_adds: ['user_id', 'slot'] };
   const NUM0 = Object.fromEntries(NUTRIENTS.map(k => [k, 0]));
   const DEFAULTS = {
     foods: () => ({ id: uuid(), ...NUM0, created_at: nowIso() }),
     log_entries: () => ({ id: uuid(), quantity: 1, ...NUM0, food_id: null, eaten_at: null, created_at: nowIso() }),
     favourites: () => ({ created_at: nowIso() }),
     goals: () => ({}),
+    goal_history: () => ({}),
     profiles: () => ({}),
     daily_metrics: () => ({ source: 'manual', updated_at: nowIso() }),
     quick_adds: () => ({}),
@@ -214,6 +215,10 @@ async function mergeGuestData(authUser) {
 
     const goalRow = g('goals')[0];
     if (goalRow && !(await must(supa.from('goals').select('user_id').maybeSingle()))) {
+      // The guest's goal history comes too, only when the account had no goals of its own; before the
+      // goals row, so a retry after a failure here still copies it.
+      const hist = g('goal_history').map(({ user_id, ...h }) => ({ ...h, user_id: uid }));
+      if (hist.length) await must(supa.from('goal_history').upsert(hist, { onConflict: 'user_id,start_date', ignoreDuplicates: true }));
       const { user_id, ...rest } = goalRow;
       await must(supa.from('goals').upsert({ user_id: uid, ...rest }));
     }

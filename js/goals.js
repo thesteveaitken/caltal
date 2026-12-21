@@ -7,29 +7,61 @@ const DEFAULT_GOALS = { calories: 2000, protein: null, fluid_ml: null, creatine_
 // Starting values offered when a goal is switched on in the Goals sheet.
 const GOAL_STARTERS = { calories: 2000, protein: 100, fluid_ml: 2500, creatine_g: 5 };
 let goals = { ...DEFAULT_GOALS };
+// Goal history: every goal as it stood from each start_date until the next row, oldest first (see
+// goal_history in schema.sql). Charts and past days use goalsOn(date); `goals` is the current value.
+let goalHistory = [];
+const GOAL_KEYS = ['calories', 'protein', 'fluid_ml', 'creatine_g', 'weight_kg'];
 
 // Called by showApp() when a different person signs in (or a guest starts).
 function resetGoalsState() {
   goals = { ...DEFAULT_GOALS };
+  goalHistory = [];
   profile = undefined;
   summaryFocus = 'cal';
 }
 
+const goalNums = row => Object.fromEntries(GOAL_KEYS.map(k => [k, row[k] == null ? null : Number(row[k])]));
+
 async function loadGoals() {
   try {
     const row = await must(sb.from('goals').select('calories, protein, fluid_ml, creatine_g, weight_kg').maybeSingle());
-    goals = row ? {
-      calories: row.calories === null ? null : Number(row.calories),
-      protein: row.protein === null ? null : Number(row.protein),
-      fluid_ml: row.fluid_ml === null ? null : Number(row.fluid_ml),
-      creatine_g: row.creatine_g === null ? null : Number(row.creatine_g),
-      weight_kg: row.weight_kg == null ? null : Number(row.weight_kg),
-    } : { ...DEFAULT_GOALS };
+    goals = row ? goalNums(row) : { ...DEFAULT_GOALS };
   } catch (err) {
     console.error(err);
     goals = { ...DEFAULT_GOALS };
   }
+  try {
+    const rows = await must(sb.from('goal_history').select('start_date, calories, protein, fluid_ml, creatine_g, weight_kg').order('start_date'));
+    goalHistory = rows.map(r => ({ start_date: r.start_date, ...goalNums(r) }));
+  } catch (err) {
+    // Without history every day uses the current goals, as before.
+    console.error('Could not load goal history', err);
+    goalHistory = [];
+  }
   renderTotals();
+}
+
+// The goals in force on a date: the latest history row on or before it (the first row for earlier days).
+// Today and later always use the current goals, so a failed history write never shows stale goals today.
+function goalsOn(date) {
+  if (!goalHistory.length || date >= todayStr()) return goals;
+  let g = goalHistory[0];
+  for (const r of goalHistory) { if (r.start_date > date) break; g = r; }
+  return g;
+}
+// Whether a goal was on at any time (now or in the history), for things that look back, like the creatine card.
+const goalEverOn = key => !!goals[key] || goalHistory.some(r => r[key]);
+
+// Save every goal: the current row, then today's history row. Used by the Goals and Weight sheets.
+async function writeGoals(next) {
+  const full = { ...goals, ...next };
+  const now = new Date().toISOString();
+  await must(sb.from('goals').upsert({ user_id: user.id, ...full, updated_at: now }));
+  goals = full;
+  const start_date = todayStr();
+  await must(sb.from('goal_history').upsert({ user_id: user.id, start_date, ...full, updated_at: now }, { onConflict: 'user_id,start_date' }));
+  goalHistory = [...goalHistory.filter(r => r.start_date !== start_date), { start_date, ...full }]
+    .sort((a, b) => a.start_date < b.start_date ? -1 : 1);
 }
 
 // Which figure leads the summary. Tapping Protein or Fluids in the goal grid puts that metric in the
@@ -41,12 +73,12 @@ let summaryFocus = 'cal';
 const litres = ml => +(ml / 1000).toFixed(2);
 const FOCUS_METRICS = {
   protein: {
-    key: 'protein', label: 'Protein', name: 'protein', goal: () => goals.protein, ok: () => true,
+    key: 'protein', label: 'Protein', name: 'protein', goal: () => goalsOn(currentDate).protein, ok: () => true,
     hero: v => fmtNum(v), of: g => g ? `/ ${g}g` : 'g', diff: d => `${fmtNum(d)}g`,
     row: v => `${Math.round(v)}<small>g</small>`, words: v => `${Math.round(v)} grams protein`,
   },
   fluid: {
-    key: 'fluid_ml', label: 'Fluids', name: 'fluids', goal: () => goals.fluid_ml, ok: () => !!goals.fluid_ml,
+    key: 'fluid_ml', label: 'Fluids', name: 'fluids', goal: () => goalsOn(currentDate).fluid_ml, ok: () => !!goalsOn(currentDate).fluid_ml,
     hero: v => String(litres(v)), of: g => `/ ${litres(g)}L`, diff: d => `${litres(d)}L`,
     row: v => `${Math.round(v)}<small>ml</small>`, words: v => `${Math.round(v)} ml fluids`,
   },
@@ -75,7 +107,9 @@ function renderTotals() {
 
   // Hero: the focused figure so far, large; left or over, secondary.
   // Calories are a ceiling (over is crimson); protein and fluids are floors (over is fine, plain).
-  const goal = goals.calories;
+  // The goals in force on the day being viewed (goal history), not necessarily today's.
+  const G = goalsOn(currentDate);
+  const goal = G.calories;
   const leftWrap = $('calLeftWrap');
   const hero = $('hero');
   hero.classList.remove('over', 'met');
@@ -123,21 +157,21 @@ function renderTotals() {
   };
   const calCell = () => cell('Calories', goal ? `${fmtNum(t.cal)}<small class="g-of">/${fmtNum(goal)}</small>` : `${fmtNum(t.cal)}<small> cal</small>`,
     t.cal, goal, { focus: 'cal', ceiling: true, aria: `Calories ${goal ? `${fmtNum(t.cal)} of ${fmtNum(goal)}` : fmtNum(t.cal)}. Show calories` });
-  const proteinCell = () => focus === 'protein' ? calCell() : goals.protein
-    ? cell('Protein', `${Math.round(t.protein)}<small>/${goals.protein}g</small>`, t.protein, goals.protein,
-      { focus: 'protein', aria: `Protein ${Math.round(t.protein)} of ${goals.protein} grams. Show where it came from` })
+  const proteinCell = () => focus === 'protein' ? calCell() : G.protein
+    ? cell('Protein', `${Math.round(t.protein)}<small>/${G.protein}g</small>`, t.protein, G.protein,
+      { focus: 'protein', aria: `Protein ${Math.round(t.protein)} of ${G.protein} grams. Show where it came from` })
     : cell('Protein', `${Math.round(t.protein)}<small> g</small>`, 0, 0,
       { focus: 'protein', aria: `Protein ${Math.round(t.protein)} grams. Show where it came from` });
   const cells = [];
-  if (goals.protein) cells.push(proteinCell());
-  if (goals.fluid_ml) cells.push(focus === 'fluid' ? calCell()
-    : cell('Fluids', `${litres(t.fluid_ml)}<small><span class="g-of">/${litres(goals.fluid_ml)}</span>L</small>`, t.fluid_ml, goals.fluid_ml,
-      { focus: 'fluid', aria: `Fluids ${litres(t.fluid_ml)} of ${litres(goals.fluid_ml)} litres. Show where they came from` }));
-  if (goals.creatine_g) {
-    const fig = t.cr >= goals.creatine_g ? `Done<small> ${round1(t.cr)}g</small>` : `${round1(t.cr)}<small>/${goals.creatine_g}g</small>`;
-    cells.push(cell('Creatine', fig, t.cr, goals.creatine_g));
+  if (G.protein) cells.push(proteinCell());
+  if (G.fluid_ml) cells.push(focus === 'fluid' ? calCell()
+    : cell('Fluids', `${litres(t.fluid_ml)}<small><span class="g-of">/${litres(G.fluid_ml)}</span>L</small>`, t.fluid_ml, G.fluid_ml,
+      { focus: 'fluid', aria: `Fluids ${litres(t.fluid_ml)} of ${litres(G.fluid_ml)} litres. Show where they came from` }));
+  if (G.creatine_g) {
+    const fig = t.cr >= G.creatine_g ? `Done<small> ${round1(t.cr)}g</small>` : `${round1(t.cr)}<small>/${G.creatine_g}g</small>`;
+    cells.push(cell('Creatine', fig, t.cr, G.creatine_g));
   }
-  if (!goals.protein) cells.push(proteinCell());
+  if (!G.protein) cells.push(proteinCell());
   cells.push(cell('Carbs', `${Math.round(t.c)}<small> g</small>`));
   cells.push(cell('Fat', `${Math.round(t.f)}<small> g</small>`));
   // Weight only for people who use it (a weigh-in or a goal weight), the same rule as its Trends card.
@@ -286,8 +320,7 @@ $('saveGoals').addEventListener('click', async () => {
   }
   await withBusy($('saveGoals'), 'Saving…', async () => {
     try {
-      await must(sb.from('goals').upsert({ user_id: user.id, ...next, updated_at: new Date().toISOString() }));
-      goals = { ...goals, ...next };
+      await writeGoals(next);
       renderTotals();
       if (trendsVisible()) renderTrends();
       closeSheet('goalsOverlay');

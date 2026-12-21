@@ -176,6 +176,31 @@ create policy "goals: own row" on public.goals
   using (user_id = auth.uid())
   with check (user_id = auth.uid());
 
+-- ---------- Goal history (per user, one row per day the goals changed) ----------
+-- A copy of all the goals as they stood from start_date until the next row; the charts and past days
+-- use the goals in force on each day. `goals` stays the current value. The app writes today's row (the
+-- person's local date) whenever goals are saved, so changing goals twice in a day keeps only the last.
+-- Days before a person's first row use that first row. Existing users were backfilled by
+-- supabase/oneoff/backfill_goal_history.sql.
+create table if not exists public.goal_history (
+  user_id    uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  start_date date not null,
+  calories   numeric check (calories > 0),
+  protein    numeric check (protein  > 0),
+  fluid_ml   numeric check (fluid_ml > 0),
+  creatine_g numeric check (creatine_g > 0),
+  weight_kg  numeric check (weight_kg between 20 and 400),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, start_date)
+);
+alter table public.goal_history enable row level security;
+
+drop policy if exists "goal_history: own rows" on public.goal_history;
+create policy "goal_history: own rows" on public.goal_history
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
 -- ---------- Quick-add buttons (per user, up to 6 slots) ----------
 -- Each slot points at a food and has a short label. Deleting the food removes the button.
 create table if not exists public.quick_adds (

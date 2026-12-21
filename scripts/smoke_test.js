@@ -233,6 +233,21 @@
     hit.dispatchEvent(new MouseEvent('click', { bubbles: true })); await sleep(300);
     out.steps.trendTapScroll = [y0 > 0, window.scrollY === y0,
       !!document.querySelector(`#trendCards [data-card="${lastCard.dataset.card}"] .trend-readout`).textContent.trim()];
+    // goal history: until today the goals were 1,800 cal and no protein goal. Yesterday on Today uses those;
+    // Trends steps the calorie line, drops protein's line before today, and a tapped day's readout names its goal
+    await sb.from('goal_history').upsert({ start_date: addDays(todayStr(), -30), calories: 1800, protein: null, fluid_ml: null, creatine_g: null, weight_kg: null });
+    await loadGoals();
+    q('#tabToday').click(); currentDate = addDays(todayStr(), -1); refreshDateUI(); await sleep(600);
+    const pastDay = [q('#calGoal').textContent, clean(q('#goalGrid').innerHTML)];
+    currentDate = todayStr(); refreshDateUI(); await sleep(600);
+    const todayGoal = q('#calGoal').textContent;
+    q('#tabTrends').click(); q('#trendSeg [data-days="7"]').click(); await sleep(800);
+    const card = id => clean(q(`#trendCards [data-card="${id}"]`).innerHTML);
+    const t7 = [card('cal'), card('pro')];
+    tap(`#trendCards [data-card="cal"] [data-date="${addDays(todayStr(), -1)}"]`); await sleep(200);
+    const ro = q('#trendCards [data-card="cal"] .trend-readout').textContent;
+    q('#trendSeg [data-days="year"]').click(); await sleep(800);
+    out.steps.goalHistory = [pastDay, todayGoal, t7, ro, card('cal')];
   } catch (e) { out.errors.push('test threw: ' + e.message + ' ' + (e.stack || '').split('\n')[1]); }
   const pre = document.createElement('pre'); pre.id = '__out'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
   document.title = 'DONE';

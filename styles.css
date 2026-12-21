@@ -514,7 +514,7 @@ header {
 .t-wk { fill: var(--text); font-size: 15px; font-weight: 700; font-family: var(--font-num); }
 .t-wk.dim { fill: var(--text-dim); font-weight: 600; }
 .t-wk.sel { text-decoration: underline; text-decoration-thickness: 2px; }
-.tg-line { stroke: var(--text-dim); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.tg-line { fill: none; stroke: var(--text-dim); stroke-width: 1.5; stroke-dasharray: 5 4; }
 .ta-line { fill: none; stroke: var(--text); stroke-width: 1.5; opacity: 0.5; stroke-linejoin: round; }
 .t-grid { stroke: var(--border); stroke-width: 1; }
 .t-ax { fill: var(--text-dim); font-size: 11px; font-family: var(--font); }

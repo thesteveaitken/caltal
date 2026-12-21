@@ -269,10 +269,8 @@ $('saveWeight').addEventListener('click', async () => {
         await must(sb.from('daily_metrics').upsert({ user_id: user.id, date: weightDate, weight_kg: kg, source: 'manual', updated_at: now }, { onConflict: 'user_id,date' }));
       }
       if (goalChanged) {
-        // Send every goal, so a first goals row doesn't switch the others off.
-        const { calories, protein, fluid_ml, creatine_g } = goals;
-        await must(sb.from('goals').upsert({ user_id: user.id, calories, protein, fluid_ml, creatine_g, weight_kg: goalKg, updated_at: now }));
-        goals = { ...goals, weight_kg: goalKg };
+        // writeGoals sends every goal, so a first goals row doesn't switch the others off.
+        await writeGoals({ weight_kg: goalKg });
       }
       if (unitsChanged) {
         await must(sb.from('profiles').upsert({ user_id: user.id, units: u, updated_at: now }));

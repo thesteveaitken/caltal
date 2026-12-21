@@ -15,7 +15,7 @@ Everything below marked built is committed and live. Weight is finished: stages 
 - A week with fewer than 3 logged days (`THIN_WEEK_DAYS`) has a pale bar; the current week is a dashed outline.
 - Calories: bars coloured by the weekly average against today's ceiling, tiles avg a day and % of logged days under. Weight: one dot per week (the average of its weigh-ins) and a 4-week average line (changed 2026-12-02: daily dots were too crowded); a tap gives the week's average, number of weigh-ins and the 4-week average. Tiles: change and pace along the 4-week line, to goal on the last 52 weeks only. Hover previews on every Trends chart on desktop.
 - **Step 2 (done):** protein and fluids like calories; carbs and fat stacked; creatine as a 52 x 7 grid like GitHub's activity chart (a tap picks a week; tiles % at goal, current streak, longest run); alcohol as weekly totals (pale under 3 logged days, tiles avg a week and dry days %, no yearly total). Also: desktop hover previews on every chart, and a readout that always shows the latest item dimmed so the chart never moves. Maybe later: a 3 or 6 month view, which is the same weekly bars over fewer weeks.
-- **Known gap:** goals have no history, so past weeks are judged against today's goal. Keeping goal history would need a schema change; fine for now (decided 2026-12-02).
+- **Goal history (built 2026-12-20, closing the earlier known gap):** `goal_history` keeps every goal from each day it changed; Today on a past day and every Trends chart use the goals in force on each day. Changes always start today (no "applies from" date; fix past ones in SQL).
 
 **Audience (decided 2026-11-17):** realistically Steve plus a couple of friends; employers look at it but don't use it. Weigh new work against that.
 

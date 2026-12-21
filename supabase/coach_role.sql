@@ -8,7 +8,7 @@
 -- A Postgres login has no app user (auth.uid() is null), so the app's
 -- policies don't apply to it; it gets its own read policies below:
 --   * log_entries (and so the daily_totals view, which is
---     security_invoker), goals, daily_metrics: read the linked users' rows.
+--     security_invoker), goals, goal_history, daily_metrics: read the linked users' rows.
 --   * Nothing else: no writes, no foods, favourites, quick adds, profiles,
 --     admins or sync keys, no auth schema.
 --
@@ -72,6 +72,11 @@ create policy "coach: read goals" on public.goals
   for select to coach
   using (user_id in (select l.user_id from public.coach_links l where l.role = current_user));
 
+drop policy if exists "coach: read goal_history" on public.goal_history;
+create policy "coach: read goal_history" on public.goal_history
+  for select to coach
+  using (user_id in (select l.user_id from public.coach_links l where l.role = current_user));
+
 drop policy if exists "coach: read daily_metrics" on public.daily_metrics;
 create policy "coach: read daily_metrics" on public.daily_metrics
   for select to coach
@@ -79,4 +84,4 @@ create policy "coach: read daily_metrics" on public.daily_metrics
 
 -- daily_totals is a security_invoker view over log_entries, so the
 -- log_entries policy above decides what it shows.
-grant select on public.log_entries, public.daily_totals, public.goals, public.daily_metrics to coach;
+grant select on public.log_entries, public.daily_totals, public.goals, public.goal_history, public.daily_metrics to coach;

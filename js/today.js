@@ -472,8 +472,9 @@ function updateQtyDisplay() {
   const dayCal = entries.reduce((a, e) => a + e.calories, 0) - (editingId ? (entries.find(e => e.id === editingId)?.calories || 0) : 0);
   const after = dayCal + f.calories * q;
   const el = $('logAfter');
-  if (goals.calories) {
-    const left = Math.round(goals.calories - after);
+  const calGoal = goalsOn(currentDate).calories;
+  if (calGoal) {
+    const left = Math.round(calGoal - after);
     el.innerHTML = `After this: <b>${Math.abs(left).toLocaleString()} cal ${left < 0 ? 'over' : 'left'}</b>`;
     el.classList.toggle('over', left < 0);
   } else {
