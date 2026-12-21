@@ -59,6 +59,7 @@ TABLES = {
     "profiles":      ["user_id"],
     "daily_metrics": ["user_id", "date"],
     "sync_keys":     ["user_id"],
+    "coach_links":   ["role", "user_id"],
 }
 PAGE = 1000
 
