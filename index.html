@@ -301,7 +301,7 @@
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="weightTitle">
     <div class="sheet-head">
       <div>
-        <div class="sheet-title" id="weightTitle">Weight</div>
+        <div class="sheet-title" id="weightTitle">Weight and waist</div>
         <div class="sheet-sub" id="weightSub"></div>
       </div>
       <button class="icon-btn" id="closeWeight" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
@@ -313,8 +313,13 @@
         <button type="button" data-units="metric" aria-pressed="false">kg</button>
       </div>
     </div>
+    <div class="goal-row waist-row">
+      <label class="goal-name" for="waistVal">Waist<small>Optional · at the navel, about weekly</small></label>
+      <input type="number" class="field-input goal-input" id="waistVal" aria-label="Waist in in" inputmode="decimal" min="0" step="0.1">
+      <span class="goal-unit" id="waistUnit">in</span>
+    </div>
     <div class="goal-row" id="weightGoalRow"></div><!-- filled by js/weight.js (GOAL_WEIGHT_ROWS) -->
-    <button class="btn-primary" id="saveWeight">Save weight</button>
+    <button class="btn-primary" id="saveWeight">Save</button>
     <button type="button" class="btn-remove" id="removeWeight" hidden>Remove this weigh-in</button>
   </div>
 </div>

@@ -1,21 +1,31 @@
-// weight.js: weigh-ins, the 7-day average, the Today weight cell and the Weight sheet.
+// weight.js: weigh-ins and waist measurements, the 7-day average, the Today weight cell and the Weight sheet.
 
 // ---------- Weight ----------
 // One weigh-in per day in `daily_metrics`, stored in kg and shown in the profile's units (lb by default).
-// The Weight sheet logs for the day being viewed; the optional goal weight lives on `goals.weight_kg`.
+// The same row can hold a waist measurement (at the navel, about weekly), stored in cm and shown in in or cm.
+// A row may have a weight, a waist or both, so weight queries filter on weight_kg and waist ones on waist_cm.
+// The Weight sheet logs both for the day being viewed; the optional goal weight lives on `goals.weight_kg`.
 let latestWeight = null;        // { date, weight_kg } of the newest weigh-in, or null
+let latestWaist = null;         // { date, waist_cm } of the newest waist measurement, or null
 let trendWeights = new Map();   // date -> kg, for the Trends window
 let trendWeightEdges = [];      // [date, kg] of the nearest weigh-in before and after that window
+let trendWaists = new Map();    // date -> cm, for the Trends window (from 28 days before it, for the 4-week change)
+let trendWaistEdges = [];       // [date, cm] of the nearest measurement before and after that range
 let weightDate = null;          // day the Weight sheet is editing
 let weightSheetUnits = 'us';
 let weightLoadedKg = null;      // the day's saved weight when the sheet opened, so an unchanged value isn't re-rounded
+let waistLoadedCm = null;       // the same for the waist
 const WEIGHT_LIMITS_KG = [20, 400];
+const WAIST_LIMITS_CM = [40, 250];
 
 // Called by showApp() when a different person signs in (or a guest starts).
 function resetWeightState() {
   latestWeight = null;
+  latestWaist = null;
   trendWeights = new Map();
   trendWeightEdges = [];
+  trendWaists = new Map();
+  trendWaistEdges = [];
   dayWeight = null;
 }
 
@@ -24,6 +34,10 @@ const wUnit = (u = unitsNow()) => (u === 'metric' ? 'kg' : 'lb');
 const kgTo = (kg, u = unitsNow()) => (u === 'metric' ? kg : kg / KG_PER_LB);
 const toKg = (v, u = unitsNow()) => (u === 'metric' ? v : v * KG_PER_LB);
 const fmtWeight = (kg, u = unitsNow()) => `${kgTo(kg, u).toFixed(1)} ${wUnit(u)}`;
+const lUnit = (u = unitsNow()) => (u === 'metric' ? 'cm' : 'in');
+const cmTo = (cm, u = unitsNow()) => (u === 'metric' ? cm : cm / CM_PER_IN);
+const toCm = (v, u = unitsNow()) => (u === 'metric' ? v : v * CM_PER_IN);
+const fmtWaist = (cm, u = unitsNow()) => `${cmTo(cm, u).toFixed(1)} ${lUnit(u)}`;
 
 // The 7-day average weight, shared by the Trends line and the Today summary. `known` is weigh-ins as
 // [date, kg], sorted by date. Days without a weigh-in are filled by a straight line between the
@@ -45,17 +59,18 @@ function weightAvgOn(known, d, span = 7) {
   for (let k = 0; k < span; k++) { const v = weightFilled(known, addDays(d, -k)); if (v != null) near.push(v); }
   return mean(near);
 }
-// Weigh-ins from `from` to `to`, plus the nearest one on each side so gaps at the edges can be filled.
-async function fetchWeightsAround(from, to) {
-  const q = () => sb.from('daily_metrics').select('date, weight_kg').gt('weight_kg', 0);
+// Weigh-ins (or, with col 'waist_cm', waist measurements) from `from` to `to`, plus the nearest one on
+// each side so gaps at the edges can be filled.
+async function fetchWeightsAround(from, to, col = 'weight_kg') {
+  const q = () => sb.from('daily_metrics').select(`date, ${col}`).gt(col, 0);
   const [w, before, after] = await Promise.all([
     must(q().gte('date', from).lte('date', to)),
     must(q().lt('date', from).order('date', { ascending: false }).limit(1)),
     must(q().gt('date', to).order('date').limit(1)),
   ]);
   return {
-    inRange: new Map(w.map(r => [r.date, Number(r.weight_kg)])),
-    edges: [...before, ...after].map(r => [r.date, Number(r.weight_kg)]),
+    inRange: new Map(w.map(r => [r.date, Number(r[col])])),
+    edges: [...before, ...after].map(r => [r.date, Number(r[col])]),
   };
 }
 
@@ -116,10 +131,13 @@ function weightCellHtml() {
   return cell(' est', 'Add', '', 'none logged this day. Add weight');
 }
 
+// The newest weigh-in and the newest waist measurement (each from its own rows: a row may hold only one).
 async function loadLatestWeight() {
+  const newest = col => sb.from('daily_metrics').select(`date, ${col}`).gt(col, 0).order('date', { ascending: false }).limit(1);
   try {
-    const row = await must(sb.from('daily_metrics').select('date, weight_kg').order('date', { ascending: false }).limit(1));
-    latestWeight = row.length && row[0].weight_kg != null ? { date: row[0].date, weight_kg: Number(row[0].weight_kg) } : null;
+    const [w, ws] = await Promise.all([must(newest('weight_kg')), must(newest('waist_cm'))]);
+    latestWeight = w.length ? { date: w[0].date, weight_kg: Number(w[0].weight_kg) } : null;
+    latestWaist = ws.length ? { date: ws[0].date, waist_cm: Number(ws[0].waist_cm) } : null;
   } catch (err) {
     console.error(err);
   }
@@ -142,6 +160,17 @@ function readWeight(el, u, what) {
     throw new InvalidField(`${what} needs to be between ${Math.ceil(kgTo(minKg, u))} and ${Math.floor(kgTo(maxKg, u))} ${wUnit(u)}`);
   }
   return Math.round(toKg(v, u) * 100) / 100;
+}
+// The waist box in units `u` (in or cm), as cm to 2 decimals (so inches round-trip); null when blank.
+function readWaist(el, u) {
+  const raw = el.value.trim();
+  if (raw === '') return null;
+  const v = Number(raw), [minCm, maxCm] = WAIST_LIMITS_CM;
+  if (!Number.isFinite(v) || toCm(v, u) < minCm || toCm(v, u) > maxCm) {
+    el.setAttribute('aria-invalid', 'true'); el.focus();
+    throw new InvalidField(`Waist needs to be between ${Math.ceil(cmTo(minCm, u))} and ${Math.floor(cmTo(maxCm, u))} ${lUnit(u)}`);
+  }
+  return Math.round(toCm(v, u) * 100) / 100;
 }
 
 // ---------- Goal weight row ----------
@@ -195,13 +224,20 @@ wireGoalWeightRow(GOAL_WEIGHT_ROWS.goals, () => (latestWeight ? kgTo(latestWeigh
 wireGoalWeightRow(GOAL_WEIGHT_ROWS.weight, () => $('weightVal').value);
 
 function setWeightSheetUnits(u) {
-  const input = $('weightVal'), goalInput = $('weightGoalVal');
-  const conv = el => { if (el.value.trim() !== '' && Number.isFinite(Number(el.value))) el.value = kgTo(toKg(Number(el.value), weightSheetUnits), u).toFixed(1); };
-  if (u !== weightSheetUnits) { conv(input); conv(goalInput); }
+  const input = $('weightVal'), goalInput = $('weightGoalVal'), waist = $('waistVal');
+  const ok = el => el.value.trim() !== '' && Number.isFinite(Number(el.value));
+  const conv = el => { if (ok(el)) el.value = kgTo(toKg(Number(el.value), weightSheetUnits), u).toFixed(1); };
+  if (u !== weightSheetUnits) {
+    conv(input); conv(goalInput);
+    if (ok(waist)) waist.value = cmTo(toCm(Number(waist.value), weightSheetUnits), u).toFixed(1);
+  }
   weightSheetUnits = u;
   setSeg('weightUnits', b => b.dataset.units === u);
   setGoalWeightUnits(GOAL_WEIGHT_ROWS.weight, u);
   input.setAttribute('aria-label', `Weight in ${wUnit(u)}`);
+  $('waistUnit').textContent = lUnit(u);
+  waist.setAttribute('aria-label', `Waist in ${lUnit(u)}`);
+  waist.placeholder = latestWaist ? cmTo(latestWaist.waist_cm, u).toFixed(1) : '';
 }
 document.querySelectorAll('#weightUnits button').forEach(b => b.addEventListener('click', () => setWeightSheetUnits(b.dataset.units)));
 
@@ -210,6 +246,8 @@ async function openWeight(date) {
   const label = formatDateLabel(date);
   $('weightSub').textContent = date === todayStr() ? 'For today. One weigh-in a day.' : `For ${label}. One weigh-in a day.`;
   $('weightVal').removeAttribute('aria-invalid');
+  $('waistVal').removeAttribute('aria-invalid');
+  $('waistVal').value = '';
   await loadProfile();
   weightSheetUnits = unitsNow();
   setWeightSheetUnits(weightSheetUnits);
@@ -217,14 +255,22 @@ async function openWeight(date) {
   $('weightVal').value = '';
   $('weightVal').placeholder = latestWeight ? kgTo(latestWeight.weight_kg, weightSheetUnits).toFixed(1) : '';
   weightLoadedKg = null;
+  waistLoadedCm = null;
   show($('removeWeight'), false);
   openSheet('weightOverlay');
   try {
-    const day = await must(sb.from('daily_metrics').select('date, weight_kg').eq('date', date).maybeSingle());
+    const day = await must(sb.from('daily_metrics').select('date, weight_kg, waist_cm').eq('date', date).maybeSingle());
     if (weightDate !== date) return;
     if (day && day.weight_kg != null) {
       weightLoadedKg = Number(day.weight_kg);
       $('weightVal').value = kgTo(weightLoadedKg, weightSheetUnits).toFixed(1);
+    }
+    if (day && day.waist_cm != null) {
+      waistLoadedCm = Number(day.waist_cm);
+      $('waistVal').value = cmTo(waistLoadedCm, weightSheetUnits).toFixed(1);
+    }
+    if (weightLoadedKg !== null || waistLoadedCm !== null) {
+      $('removeWeight').textContent = weightLoadedKg === null ? 'Remove this measurement' : waistLoadedCm === null ? 'Remove this weigh-in' : 'Remove weight and waist';
       show($('removeWeight'));
     }
   } catch (err) {
@@ -241,32 +287,42 @@ async function weightChanged() {
   if (trendsVisible()) loadTrends();
 }
 
+// Save: a box left as it was keeps its stored value exactly; a box cleared removes that value, and the
+// day's row goes when both are empty. Saving only a waist leaves the row's source (the weight's) alone.
 $('saveWeight').addEventListener('click', async () => {
   const u = weightSheetUnits;
-  let kg, goalKg;
+  let kg, cm, goalKg;
   try {
     kg = readWeight($('weightVal'), u, 'Weight');
+    cm = readWaist($('waistVal'), u);
     goalKg = readGoalWeight(GOAL_WEIGHT_ROWS.weight, u);
   } catch (err) {
     if (err instanceof InvalidField) { showToast(err.message); return; }
     throw err;
   }
-  // Showing a weight in other units rounds it; if the box still shows the saved value, keep it exactly.
-  if (kg !== null && weightLoadedKg !== null && kgTo(weightLoadedKg, u).toFixed(1) === $('weightVal').value.trim()) kg = null;
+  // Showing a value in other units rounds it; if the box still shows the saved value, keep it exactly.
+  if (kg !== null && weightLoadedKg !== null && kgTo(weightLoadedKg, u).toFixed(1) === $('weightVal').value.trim()) kg = weightLoadedKg;
+  if (cm !== null && waistLoadedCm !== null && cmTo(waistLoadedCm, u).toFixed(1) === $('waistVal').value.trim()) cm = waistLoadedCm;
+  const weightEdited = kg !== weightLoadedKg, waistEdited = cm !== waistLoadedCm;
   const goalChanged = (goalKg ?? null) !== (goals.weight_kg ?? null)
     && !(goalKg && goals.weight_kg && Math.abs(goalKg - goals.weight_kg) < 0.05);
   const unitsChanged = u !== unitsNow();
-  const hadWeight = !$('removeWeight').hidden;
-  if (kg === null && !goalChanged && !unitsChanged) {
-    if (!hadWeight || weightLoadedKg === null) { $('weightVal').setAttribute('aria-invalid', 'true'); $('weightVal').focus(); showToast('Enter a weight'); return; }
+  if (!weightEdited && !waistEdited && !goalChanged && !unitsChanged) {
+    if (kg === null && cm === null) { $('weightVal').setAttribute('aria-invalid', 'true'); $('weightVal').focus(); showToast('Enter a weight or waist'); return; }
     closeSheet('weightOverlay');
     return;
   }
   await withBusy($('saveWeight'), 'Saving…', async () => {
     try {
       const now = new Date().toISOString();
-      if (kg !== null) {
-        await must(sb.from('daily_metrics').upsert({ user_id: user.id, date: weightDate, weight_kg: kg, source: 'manual', updated_at: now }, { onConflict: 'user_id,date' }));
+      if (weightEdited || waistEdited) {
+        if (kg === null && cm === null) {
+          await must(sb.from('daily_metrics').delete().eq('date', weightDate));
+        } else {
+          const row = { user_id: user.id, date: weightDate, weight_kg: kg, waist_cm: cm, updated_at: now };
+          if (weightEdited) row.source = 'manual';
+          await must(sb.from('daily_metrics').upsert(row, { onConflict: 'user_id,date' }));
+        }
       }
       if (goalChanged) {
         // writeGoals sends every goal, so a first goals row doesn't switch the others off.
@@ -277,7 +333,10 @@ $('saveWeight').addEventListener('click', async () => {
         profile = { ...(profile || {}), units: u };
       }
       closeSheet('weightOverlay');
-      showToast(kg !== null ? `Weight saved: ${fmtWeight(kg, u)}` : 'Saved');
+      const said = [];
+      if (weightEdited) said.push(kg !== null ? `Weight saved: ${fmtWeight(kg, u)}` : 'Weight removed');
+      if (waistEdited) said.push(cm !== null ? `Waist saved: ${fmtWaist(cm, u)}` : 'Waist removed');
+      showToast(said.length === 1 ? said[0] : 'Saved');
       weightChanged();
     } catch (err) {
       console.error(err);
@@ -291,7 +350,7 @@ $('removeWeight').addEventListener('click', async () => {
   try {
     await must(sb.from('daily_metrics').delete().eq('date', date));
     closeSheet('weightOverlay');
-    showToast('Weigh-in removed');
+    showToast('Removed');
     weightChanged();
   } catch (err) {
     console.error(err);

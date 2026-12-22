@@ -132,9 +132,10 @@
     const toastAfter = async () => { await sleep(100); return q('#toast').textContent; };
     q('#menuWeight').click(); await sleep(400);
     q('#weightUnits [data-units="us"]').click();
+    const shownW = q('#weightVal').value; // put back after the range check, so the weigh-in stays as it was
     set('weightVal', '999'); q('#saveWeight').click();
     const weightRange = await toastAfter();
-    set('weightVal', ''); set('weightGoalVal', '5000'); q('#saveWeight').click();
+    set('weightVal', shownW); set('weightGoalVal', '5000'); q('#saveWeight').click();
     const goalRangeW = await toastAfter();
     set('weightGoalVal', '170.3'); q('#saveWeight').click();
     await until(() => !q('#weightOverlay').classList.contains('open'), 'weight goal saved');
@@ -248,6 +249,38 @@
     const ro = q('#trendCards [data-card="cal"] .trend-readout').textContent;
     q('#trendSeg [data-days="year"]').click(); await sleep(800);
     out.steps.goalHistory = [pastDay, todayGoal, t7, ro, card('cal')];
+    // waist: entered in the Weight sheet in the profile's units (stored in cm), a cleared weight leaves a
+    // waist-only day that the weight views skip, and its own Trends card
+    if (q('#waistVal')) { // HEAD before this feature has none
+      const closed = () => !q('#weightOverlay').classList.contains('open');
+      q('#tabToday').click(); await sleep(300);
+      q('#menuWeight').click(); await sleep(400);
+      q('#weightUnits [data-units="us"]').click();
+      set('waistVal', '10'); q('#saveWeight').click();
+      const waistRange = await toastAfter();
+      set('waistVal', '34.5'); q('#saveWeight').click();
+      await until(closed, 'waist saved');
+      const waistSaved = q('#toast').textContent;
+      q('#menuWeight').click(); await sleep(400);
+      const shown = [q('#waistVal').value, q('#waistUnit').textContent, q('#removeWeight').textContent];
+      q('#weightUnits [data-units="metric"]').click();
+      const shownCm = [q('#waistVal').value, q('#waistUnit').textContent];
+      q('#weightUnits [data-units="us"]').click();
+      set('weightVal', ''); q('#saveWeight').click();
+      await until(closed, 'weight cleared');
+      const weightGone = q('#toast').textContent;
+      const row = (JSON.parse(localStorage.getItem('caltal_guest_v1')).daily_metrics || []).find(r => r.date === todayStr());
+      q('#menuWeight').click(); await sleep(400);
+      const waistOnly = [q('#weightVal').value, q('#waistVal').value, q('#removeWeight').textContent];
+      q('#closeWeight').click(); await sleep(300);
+      await sb.from('daily_metrics').upsert({ date: addDays(todayStr(), -14), waist_cm: 89.5 }, { onConflict: 'user_id,date' });
+      await loadLatestWeight();
+      q('#tabTrends').click(); q('#trendSeg [data-days="28"]').click(); await sleep(800);
+      const w28 = card('ws');
+      q('#trendSeg [data-days="year"]').click(); await sleep(800);
+      out.steps.waist = [waistRange, waistSaved, shown, shownCm, weightGone, row && [row.weight_kg, row.waist_cm], waistOnly,
+        q('#menuWeightVal').textContent, !!q('#trendCards [data-card="wt"]'), w28, card('ws')];
+    }
   } catch (e) { out.errors.push('test threw: ' + e.message + ' ' + (e.stack || '').split('\n')[1]); }
   const pre = document.createElement('pre'); pre.id = '__out'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
   document.title = 'DONE';

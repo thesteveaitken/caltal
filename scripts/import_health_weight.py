@@ -23,9 +23,11 @@ Rules: body-mass records only; each record's date is its local date as
 recorded (startDate); several weigh-ins on one day are averaged; weights
 outside 20-400 kg are dropped. Rows get source 'import'. Days that already
 have a weigh-in in CalTal are left alone (typed or Shortcut entries win),
-so re-running is safe.
+so re-running is safe. A day with only a waist gets the weight added to it.
 
-Undo later: delete from public.daily_metrics where source = 'import';
+Undo later (keeps any waist measurements):
+  update public.daily_metrics set weight_kg = null where source = 'import' and waist_cm is not null;
+  delete from public.daily_metrics where source = 'import' and waist_cm is null;
 
 The secret key bypasses row-level security. Never commit it.
 Standard library only; no pip install needed.
@@ -113,7 +115,7 @@ class Supabase:
     def existing_dates(self, uid):
         dates, offset = set(), 0
         while True:
-            page = self.request("GET", f"/daily_metrics?select=date&user_id=eq.{uid}&order=date&limit=1000&offset={offset}")
+            page = self.request("GET", f"/daily_metrics?select=date&user_id=eq.{uid}&weight_kg=not.is.null&order=date&limit=1000&offset={offset}")
             dates.update(r["date"] for r in page)
             if len(page) < 1000:
                 return dates
@@ -197,7 +199,7 @@ def main():
         return
     for i in range(0, len(rows), 500):
         db.request("POST", "/daily_metrics?on_conflict=user_id,date", rows[i:i + 500],
-                   prefer="resolution=ignore-duplicates,return=minimal")
+                   prefer="resolution=merge-duplicates,return=minimal")
     print(f"Imported {len(rows)} days.")
 
 

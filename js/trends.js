@@ -30,6 +30,7 @@ function resetTrendsState() {
 const TREND_CARDS = [
   { id: 'cal', title: 'Calories', key: 'calories', goalKey: 'calories', dir: 'ceil',  unit: 'cal', tile: 'days under', avg: true },
   { id: 'wt',  title: 'Weight', kind: 'weight' },
+  { id: 'ws',  title: 'Waist', kind: 'waist' },
   { id: 'pro', title: 'Protein',  key: 'protein',  goalKey: 'protein',  dir: 'floor', unit: 'g',   tile: 'days at goal', avg: true },
   { id: 'flu', title: 'Fluids',   key: 'fluid_ml', goalKey: 'fluid_ml', dir: 'floor', unit: 'L', div: 1000, tile: 'days at goal', avg: true },
   { id: 'cf',  title: 'Carbs and fat', unit: 'g', stack: [['carbs', 'tb-carbs', 'Carbs'], ['fat', 'tb-fat', 'Fat']] },
@@ -125,12 +126,21 @@ async function loadTrends() {
       trendWeights = inRange;
       trendWeightEdges = edges;
     } catch (err) { console.error('Could not load weights', err); trendWeights = new Map(); trendWeightEdges = []; }
+    // Waist measurements from 28 days before the window, for the 4-week change, plus one on each side.
+    if (latestWaist) {
+      try {
+        const { inRange, edges } = await fetchWeightsAround(addDays(days[0], -28), days[days.length - 1], 'waist_cm');
+        if (req !== trendReq) return;
+        trendWaists = inRange;
+        trendWaistEdges = edges;
+      } catch (err) { console.error('Could not load waist', err); trendWaists = new Map(); trendWaistEdges = []; }
+    }
     if (isYear() && trendFirstDate === undefined) {
-      // The first entry or weigh-in, so the back arrow stops at its year. A failure leaves the arrow on.
+      // The first entry, weigh-in or waist measurement, so the back arrow stops at its year. A failure leaves the arrow on.
       try {
         const [e, w] = await Promise.all([
           must(sb.from('log_entries').select('date').order('date').limit(1)),
-          must(sb.from('daily_metrics').select('date').gt('weight_kg', 0).order('date').limit(1)),
+          must(sb.from('daily_metrics').select('date').order('date').limit(1)),
         ]);
         if (req !== trendReq) return;
         const ds = [...e, ...w].map(r => r.date).sort();
@@ -193,7 +203,8 @@ function dayVal(cfg, date) {
 function renderTrends() {
   const days = trendWindow();
   const cards = TREND_CARDS.filter(c => (c.kind !== 'dots' || goals.creatine_g || days.some(d => goalsOn(d).creatine_g))
-    && (c.kind !== 'weight' || latestWeight || goals.weight_kg));
+    && (c.kind !== 'weight' || latestWeight || goals.weight_kg)
+    && (c.kind !== 'waist' || latestWaist));
   const box = $('trendCards');
   box.innerHTML = cards.map(trendCardShell).join('');
 
@@ -225,6 +236,7 @@ function trendCardShell(cfg) {
   let title = cfg.title, legend = '';
   if (cfg.stack) legend = cfg.stack.map(([k, , lab]) => `<span class="sw" style="background:var(--${k})"></span>${lab}`).join('');
   else if (cfg.kind === 'weight') legend = [isYear() ? 'dots: weekly avg · line: 4-week avg' : 'line: 7-day avg', goals.weight_kg ? `goal ${fmtWeight(goals.weight_kg)}` : ''].filter(Boolean).join(' · ');
+  else if (cfg.kind === 'waist') legend = isYear() ? 'dots: weekly avg' : 'at the navel';
   else if (cfg.kind === 'alcohol') legend = isYear() ? 'drinks a week' : trendDays === 7 ? 'line: 7-day avg' : 'drinks a day · week total';
   else if (cfg.kind !== 'dots') {
     legend = [goalLegend(cfg, trendWindow()), isYear() ? 'avg a day, by week' : cfg.avg ? 'line: 7-day avg' : ''].filter(Boolean).join(' · ');
@@ -415,6 +427,70 @@ function renderWeightCard({ cfg, days, weeks, today, chart, ro, stats, foot }) {
   foot.textContent = items.some(i => i.val != null) ? '' : 'No weigh-ins in this window.';
 }
 
+// Waist: measured about weekly, so no rolling average. Dots are measurements and the line joins them
+// (weightFilled: straight lines between measurements, stopping at the latest). On the Year view a dot is
+// a week's average of its measurements, and the line joins those dots. No goal, by choice.
+function renderWaistCard({ cfg, days, weeks, today, chart, ro, stats, foot }) {
+  const u = unitsNow(), unit = lUnit(u);
+  const known = [...trendWaistEdges, ...trendWaists].sort((a, b) => a[0] < b[0] ? -1 : 1);
+  const disp = cm => cm == null ? null : cmTo(cm, u);
+  let items;
+  if (weeks) {
+    items = weeks.map(w => {
+      const cms = [];
+      for (let k = 0; k < 7; k++) { const cm = trendWaists.get(addDays(w, k)); if (cm != null) cms.push(cm); }
+      return { id: w, val: disp(mean(cms)), n: cms.length, avg: null, live: addDays(w, 6) >= today, goal: null };
+    });
+    // The line joins the weekly dots: straight across weeks with none, nothing past the last.
+    const at = items.map((it, i) => [i, it.val]).filter(([, v]) => v != null);
+    items.forEach((it, i) => {
+      const k = at.findIndex(([j]) => j >= i);
+      if (k < 0 || (k === 0 && at[0][0] > i)) return;
+      const [j1, v1] = at[k];
+      if (j1 === i) { it.avg = v1; return; }
+      const [j0, v0] = at[k - 1];
+      it.avg = v0 + (v1 - v0) * (i - j0) / (j1 - j0);
+    });
+  } else items = days.map(d => ({ id: d, val: disp(trendWaists.get(d)), avg: disp(weightFilled(known, d)), live: d === today, goal: null }));
+  drawWeightChart(chart, cfg, items, unit);
+  const si = items.findIndex(i => i.id === trendSel);
+  let pi = si;
+  if (pi < 0) { pi = items.length - 1; while (pi > 0 && items[pi].val == null) pi--; }
+  const it = items[pi], fig = v => `${v.toFixed(1)} ${unit}`;
+  if (weeks) {
+    setReadout(ro, `<b>${weekLabel(it.id, today)}</b> · ${it.n ? `${fig(it.val)}${it.n > 1 ? ` avg of ${it.n}` : ''}` : 'no measurement'}`, si < 0);
+  } else {
+    const link = si >= 0 ? `<a data-weight="${it.id}">${trendWaists.has(it.id) ? 'Edit' : 'Add waist'} ›</a>` : '';
+    setReadout(ro, `<b>${dayLabel(it.id, today)}</b> · ${it.val == null ? 'no measurement' : fig(it.val)}${link}`, si < 0);
+  }
+  const sign = v => (v > 0.05 ? '+' : v < -0.05 ? '−' : '±') + Math.abs(v).toFixed(1);
+  const tiles = [];
+  if (weeks) {
+    const withAvg = items.filter(i => i.avg != null), a = withAvg[0], b = withAvg[withAvg.length - 1];
+    if (withAvg.length >= 2) {
+      const since = a.id > weeks[0] && a.id > weeks[4] ? ` since ${monthYear(a.id)}` : '';
+      tiles.push(statTile(sign(b.avg - a.avg), `${unit} change${since}`));
+    }
+    const n = items.reduce((t, i) => t + i.n, 0);
+    if (n) tiles.push(statTile(String(n), n === 1 ? 'measurement' : 'measurements'));
+  } else {
+    // The last measurement up to the window's end, and the change from 4 weeks before it.
+    const end = days[days.length - 1];
+    const ref = [...known].reverse().find(([d]) => d <= end && d >= addDays(days[0], -28));
+    if (ref) {
+      const when = latestWaist && ref[0] === latestWaist.date ? 'latest' : dayStart(ref[0]).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+      tiles.push(statTile(cmTo(ref[1], u).toFixed(1), `${when}, ${unit}`));
+      // From the line 4 weeks before it; with less history than that, from the first measurement since.
+      const from = addDays(ref[0], -28), before = weightFilled(known, from);
+      const first = known.find(([d]) => d >= from && d < ref[0]);
+      if (before != null) tiles.push(statTile(sign(cmTo(ref[1] - before, u)), `${unit} in 4 weeks`));
+      else if (first) tiles.push(statTile(sign(cmTo(ref[1] - first[1], u)), `${unit} since ${dayStart(first[0]).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`));
+    }
+  }
+  stats.innerHTML = tiles.join('');
+  foot.textContent = items.some(i => i.val != null) ? '' : 'No waist measurements in this window.';
+}
+
 // Compact habit strip: no readout/stat rows, the summary lives in the header.
 // On 4 weeks the grid is a calendar: whole Monday-to-Sunday weeks around the window (so 4 or 5 rows),
 // and every day it shows counts, including the padding.
@@ -562,7 +638,7 @@ function renderStackYear({ cfg, weeks, today, chart, ro, stats, foot }) {
 
 const TREND_RENDERERS = {
   goalYear: renderGoalYear, alcYear: renderAlcoholYear, stackYear: renderStackYear, dotsYear: renderCreatineYear,
-  alcDay: renderAlcoholByDay, alcCal: renderAlcoholCalendar, weight: renderWeightCard,
+  alcDay: renderAlcoholByDay, alcCal: renderAlcoholCalendar, weight: renderWeightCard, waist: renderWaistCard,
   dots: renderCreatineCard, stack: renderStackCard, goal: renderGoalCard,
 };
 
@@ -700,7 +776,7 @@ function drawTrendChart(el, cfg, items) {
   el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${cfg.title}">${g}</svg>`;
 }
 
-// Weight: its own scale (not from zero) so small changes show. Dots are weigh-ins, the line is the
+// Weight (and waist, with no goal): its own scale (not from zero) so small changes show. Dots are weigh-ins, the line is the
 // 7-day average, and the goal (each item's, from the goal history) is a dashed line where it is near
 // enough to fit without flattening the data.
 function drawWeightChart(el, cfg, items, unit) {
@@ -711,10 +787,11 @@ function drawWeightChart(el, cfg, items, unit) {
   const vals = items.flatMap(i => [i.val, i.avg]).filter(v => v != null);
   if (!vals.length) { el.innerHTML = ''; return; }
   let lo = Math.min(...vals), hi = Math.max(...vals);
-  const spanData = Math.max(hi - lo, unit === 'kg' ? 1 : 2);
+  const minSpan = unit === 'kg' || unit === 'in' ? 1 : 2;
+  const spanData = Math.max(hi - lo, minSpan);
   const gl = items.map(i => i.goal != null && i.goal >= lo - spanData * 1.5 && i.goal <= hi + spanData * 1.5 ? i.goal : null);
   gl.forEach(v => { if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); } });
-  const span = Math.max(hi - lo, unit === 'kg' ? 1 : 2);
+  const span = Math.max(hi - lo, minSpan);
   const step = niceStep(span / 3);
   const yMin = Math.floor((lo - span * 0.1) / step) * step, yMax = Math.ceil((hi + span * 0.1) / step) * step;
   const y = v => m.t + ph * (1 - (v - yMin) / (yMax - yMin));

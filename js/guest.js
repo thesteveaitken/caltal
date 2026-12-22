@@ -227,7 +227,7 @@ async function mergeGuestData(authUser) {
       const { user_id, ...rest } = profileRow;
       await must(supa.from('profiles').upsert({ user_id: uid, ...rest }));
     }
-    const metrics = g('daily_metrics').map(m => ({ user_id: uid, date: m.date, weight_kg: m.weight_kg, source: m.source || 'manual', updated_at: m.updated_at }));
+    const metrics = g('daily_metrics').map(m => ({ user_id: uid, date: m.date, weight_kg: m.weight_kg ?? null, waist_cm: m.waist_cm ?? null, source: m.source || 'manual', updated_at: m.updated_at }));
     if (metrics.length) await must(supa.from('daily_metrics').upsert(metrics, { onConflict: 'user_id,date', ignoreDuplicates: true }));
     const quick = g('quick_adds').map(q => ({ user_id: uid, slot: q.slot, food_id: mapFood(q.food_id), label: q.label })).filter(q => q.food_id);
     if (quick.length && !(await must(supa.from('quick_adds').select('slot'))).length) {

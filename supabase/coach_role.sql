@@ -9,6 +9,7 @@
 -- policies don't apply to it; it gets its own read policies below:
 --   * log_entries (and so the daily_totals view, which is
 --     security_invoker), goals, goal_history, daily_metrics: read the linked users' rows.
+--     Grants are whole-table, so new columns (such as daily_metrics.waist_cm) need nothing here.
 --   * Nothing else: no writes, no foods, favourites, quick adds, profiles,
 --     admins or sync keys, no auth schema.
 --

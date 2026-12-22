@@ -246,16 +246,22 @@ create policy "profiles: own row" on public.profiles
   with check (user_id = auth.uid());
 
 -- ---------- Daily metrics (per user, one row per day) ----------
--- Body weight for now, always in kg (the app shows lb or kg from profiles.units).
--- source says where it came from: typed in the app, imported from Apple Health, or a Shortcut.
+-- Body weight in kg and waist (at the navel) in cm; the app shows lb/kg and in/cm from profiles.units.
+-- A row has a weight, a waist or both. source says where the weight came from: typed in the app,
+-- imported from Apple Health, or a Shortcut (saving only a waist doesn't change it).
 create table if not exists public.daily_metrics (
   user_id    uuid not null default auth.uid() references auth.users (id) on delete cascade,
   date       date not null,
   weight_kg  numeric check (weight_kg between 20 and 400),
+  waist_cm   numeric check (waist_cm between 40 and 250),
   source     text not null default 'manual' check (source in ('manual', 'import', 'shortcut')),
   updated_at timestamptz not null default now(),
-  primary key (user_id, date)
+  primary key (user_id, date),
+  constraint daily_metrics_has_value check (weight_kg is not null or waist_cm is not null)
 );
+alter table public.daily_metrics add column if not exists waist_cm numeric check (waist_cm between 40 and 250);
+alter table public.daily_metrics drop constraint if exists daily_metrics_has_value;
+alter table public.daily_metrics add constraint daily_metrics_has_value check (weight_kg is not null or waist_cm is not null);
 alter table public.daily_metrics enable row level security;
 
 drop policy if exists "daily_metrics: own rows" on public.daily_metrics;
