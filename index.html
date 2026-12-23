@@ -127,6 +127,14 @@
       <button class="icon-btn" id="closeLogSheet" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </div>
 
+    <div class="log-notes" id="logNotes" hidden>
+      <button type="button" class="more-toggle" id="logNotesToggle" aria-expanded="false" aria-controls="logNotesText">
+        <span>Notes</span>
+        <svg class="more-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <p class="notes-text" id="logNotesText" hidden></p>
+    </div>
+
     <div class="sheet-rows">
       <div class="step-row">
         <span>Servings</span>
@@ -187,6 +195,13 @@
           <div class="field"><label class="field-label" for="newFoodFluid">Fluid ml</label><input type="number" class="field-input num" id="newFoodFluid" placeholder="0" inputmode="decimal" min="0" step="any"></div>
           <div class="field"><label class="field-label" for="newFoodAlc">Alcohol (std)</label><input type="number" class="field-input num" id="newFoodAlc" placeholder="0" inputmode="decimal" min="0" step="any"></div>
           <div class="field"><label class="field-label" for="newFoodCr">Creatine g</label><input type="number" class="field-input num" id="newFoodCr" placeholder="0" inputmode="decimal" min="0" step="any"></div>
+        </div>
+        <button type="button" class="more-toggle" id="notesToggle" aria-expanded="false" aria-controls="notesField">
+          <span>Notes <small>· ingredients, brand, how you make it</small></span>
+          <svg class="more-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="notes-field" id="notesField" hidden>
+          <textarea class="field-input notes-input" id="newFoodNotes" aria-label="Notes" rows="3" maxlength="1000" placeholder="e.g. 2 eggs, spinach, feta, olive oil"></textarea>
         </div>
         <div class="fav-toggle" id="favToggle" role="checkbox" aria-checked="false" tabindex="0">
           <span class="check" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 10 17 19 7"/></svg></span>

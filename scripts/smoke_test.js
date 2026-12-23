@@ -281,6 +281,33 @@
       out.steps.waist = [waistRange, waistSaved, shown, shownCm, weightGone, row && [row.weight_kg, row.waist_cm], waistOnly,
         q('#menuWeightVal').textContent, !!q('#trendCards [data-card="wt"]'), w28, card('ws')];
     }
+    // food notes: saved from the collapsed Notes section, found by search, collapsed in the log sheet,
+    // shown open in the edit form
+    if (q('#newFoodNotes')) { // HEAD before this feature has none
+      q('#tabToday').click(); await sleep(300);
+      q('#addNewFoodLink').click(); await sleep(300);
+      const formClosed = [q('#notesField').hidden, q('#notesToggle').getAttribute('aria-expanded')];
+      set('newFoodName', 'Shakshuka 1 bowl'); set('newFoodCal', '420');
+      q('#notesToggle').click();
+      set('newFoodNotes', '  2 eggs, feta, peppers\nolive oil  ');
+      q('#saveFoodOnly').click();
+      await until(() => !q('#addFoodOverlay').classList.contains('open'), 'food with notes saved');
+      const saved = (JSON.parse(localStorage.getItem('caltal_guest_v1')).foods.find(f => f.name === 'Shakshuka 1 bowl') || {}).notes;
+      set('searchInput', 'feta'); await sleep(200);
+      const found = [...document.querySelectorAll('#foodList .food-name, #foodList [class*="name"]')].map(el => el.textContent.trim()).slice(0, 5);
+      set('searchInput', ''); exitAdding(); await sleep(200);
+      openLogSheet(foods.find(f => f.name === 'Shakshuka 1 bowl').id); await sleep(300);
+      const logClosed = [q('#logNotes').hidden, q('#logNotesText').hidden];
+      q('#logNotesToggle').click();
+      const logOpen = [q('#logNotesText').hidden, q('#logNotesText').textContent];
+      q('#editFoodLink').click(); await sleep(300);
+      const editForm = [q('#notesField').hidden, q('#newFoodNotes').value];
+      q('#closeAddFood').click(); await sleep(300);
+      openLogSheet(foods.find(f => !f.notes).id); await sleep(300);
+      const noNotes = q('#logNotes').hidden;
+      q('#closeLogSheet').click(); await sleep(300);
+      out.steps.foodNotes = [formClosed, saved, found, logClosed, logOpen, editForm, noNotes];
+    }
   } catch (e) { out.errors.push('test threw: ' + e.message + ' ' + (e.stack || '').split('\n')[1]); }
   const pre = document.createElement('pre'); pre.id = '__out'; pre.textContent = JSON.stringify(out); document.body.appendChild(pre);
   document.title = 'DONE';

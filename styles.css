@@ -392,6 +392,11 @@ header {
 .more-toggle small { font-size: 14px; font-weight: 400; color: var(--text-dim); }
 .more-chev { flex-shrink: 0; color: var(--text-dim); transition: transform .15s; }
 .more-toggle.open .more-chev { transform: rotate(180deg); }
+.notes-field { padding: 12px 0 14px; border-bottom: 1px solid var(--border); }
+.notes-input { display: block; width: 100%; height: auto; min-height: 84px; padding: 10px 12px; font: inherit; font-size: 16px; line-height: 1.4; resize: vertical; }
+/* In the log sheet the rows below draw the dividing line, so the notes have none of their own. */
+.log-notes .more-toggle { min-height: 44px; border-bottom: 0; font-size: 14px; color: var(--text-dim); }
+.notes-text { margin: 0; padding: 0 0 14px; font-size: 15px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
 .fav-toggle { display: flex; align-items: center; gap: 12px; min-height: 52px; border-bottom: 1px solid var(--border); cursor: pointer; }
 .fav-toggle .check {
   width: 22px; height: 22px; flex-shrink: 0; box-sizing: border-box; border-radius: 5px; border: 2px solid var(--text-dim);

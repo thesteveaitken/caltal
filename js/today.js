@@ -5,7 +5,7 @@
 async function loadFoods() {
   try {
     const [foodRows, favRows, recentRows] = await Promise.all([
-      must(sb.from('foods').select(FOOD_COLS)),
+      must(sb.from('foods').select(`${FOOD_COLS}, notes`)),
       must(sb.from('favourites').select('food_id')),
       // Recent logs by insert time; enough rows to find a handful of distinct foods.
       must(sb.from('log_entries').select('food_id, created_at').order('created_at', { ascending: false }).limit(200)),
@@ -254,7 +254,7 @@ function renderFoodList() {
   const taken = new Set(recent.map(f => f.id));
   const rest = foods.filter(f => !taken.has(f.id)); // foods is already favourites first, then A-Z
   const ordered = [...recent, ...rest];
-  const shown = q ? ordered.filter(f => f.name.toLowerCase().includes(q)) : ordered;
+  const shown = q ? ordered.filter(f => f.name.toLowerCase().includes(q) || (f.notes || '').toLowerCase().includes(q)) : ordered;
 
   if (!shown.length) {
     list.innerHTML = '<div class="empty-state">No match. Add it as a new food or a one-off.</div>';
@@ -436,11 +436,25 @@ function openLogSheet(foodId) {
   $('confirmLog').textContent = 'Log it';
   show($('removeEntry'), false);
   show($('editFoodLink'), !!activeFood.mine);
+  setLogNotes(activeFood.notes);
   // Default to now when logging today; for past days leave it blank (stored as no time).
   setLogTime(currentDate === todayStr() ? nowHHMM() : '');
   updateQtyDisplay();
   openSheet('logSheetOverlay');
 }
+
+// The food's notes in the log sheet: a "Notes" line, collapsed each time the sheet opens; none, no line.
+function setLogNotes(notes) {
+  show($('logNotes'), !!notes);
+  $('logNotesText').textContent = notes || '';
+  setNotesOpen('logNotesToggle', 'logNotesText', false);
+}
+function setNotesOpen(toggleId, bodyId, open) {
+  show($(bodyId), open);
+  $(toggleId).classList.toggle('open', open);
+  $(toggleId).setAttribute('aria-expanded', open);
+}
+$('logNotesToggle').addEventListener('click', () => setNotesOpen('logNotesToggle', 'logNotesText', $('logNotesText').hidden));
 
 function openEditSheet(entry) {
   // Derive per-unit values from the stored totals, so the same +/- quantity
@@ -456,6 +470,7 @@ function openEditSheet(entry) {
   $('confirmLog').textContent = 'Save changes';
   show($('removeEntry'));
   show($('editFoodLink'), false);
+  setLogNotes(entry.food_id ? foods.find(f => f.id === entry.food_id)?.notes : null);
   setLogTime(entry.eaten_at ? hhmmFromIso(entry.eaten_at) : '');
   updateQtyDisplay();
   openSheet('logSheetOverlay');
@@ -628,6 +643,12 @@ function setMoreOpen(open) {
 $('moreToggle').addEventListener('click', () => {
   setMoreOpen($('moreFields').hidden);
 });
+// Notes in the food form: collapsed unless the food has some.
+$('notesToggle').addEventListener('click', () => {
+  const open = $('notesField').hidden;
+  setNotesOpen('notesToggle', 'notesField', open);
+  if (open) $('newFoodNotes').focus();
+});
 
 $('addNewFoodLink').addEventListener('click', () => {
   editingFoodId = null;
@@ -639,6 +660,8 @@ $('addNewFoodLink').addEventListener('click', () => {
   $('newFoodF').value = '';
   ['newFoodFluid', 'newFoodAlc', 'newFoodCr'].forEach(id => { $(id).value = ''; });
   setMoreOpen(false);
+  $('newFoodNotes').value = '';
+  setNotesOpen('notesToggle', 'notesField', false);
   setNewFoodFavourite(false);
   openSheet('addFoodOverlay');
 });
@@ -652,6 +675,8 @@ $('editFoodLink').addEventListener('click', () => {
   set('newFoodCal', f.calories); set('newFoodP', f.protein); set('newFoodC', f.carbs); set('newFoodF', f.fat);
   set('newFoodFluid', f.fluid_ml); set('newFoodAlc', f.alcohol); set('newFoodCr', f.creatine_g);
   setMoreOpen(!!(f.fluid_ml || f.alcohol || f.creatine_g));
+  $('newFoodNotes').value = f.notes || '';
+  setNotesOpen('notesToggle', 'notesField', !!f.notes);
   closeSheet('logSheetOverlay');
   openSheet('addFoodOverlay');
 });
@@ -717,6 +742,7 @@ async function saveFood(logIt) {
       fluid_ml: readAmount('newFoodFluid', 'Fluid', L.fluid_ml, ' ml'),
       alcohol: readAmount('newFoodAlc', 'Alcohol', L.alcohol, ' drinks'),
       creatine_g: readAmount('newFoodCr', 'Creatine', L.creatine_g, ' g'),
+      notes: $('newFoodNotes').value.trim().slice(0, 1000) || null,
     };
   } catch (err) {
     if (!(err instanceof InvalidField)) throw err;

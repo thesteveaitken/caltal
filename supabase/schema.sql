@@ -43,12 +43,14 @@ create table if not exists public.foods (
   created_at timestamptz not null default now(),
   alcohol    numeric not null default 0 check (alcohol    >= 0),  -- standard drinks per serving
   fluid_ml   numeric not null default 0 check (fluid_ml   >= 0),  -- ml of fluid (water, coffee...; alcohol stays 0)
-  creatine_g numeric not null default 0 check (creatine_g >= 0)   -- grams of creatine, for the daily creatine check
+  creatine_g numeric not null default 0 check (creatine_g >= 0),  -- grams of creatine, for the daily creatine check
+  notes      text check (notes is null or length(notes) <= 1000)  -- optional: ingredients, brand, how it's made
 );
 -- Added after launch:
 alter table public.foods add column if not exists alcohol    numeric not null default 0 check (alcohol    >= 0);
 alter table public.foods add column if not exists fluid_ml   numeric not null default 0 check (fluid_ml   >= 0);
 alter table public.foods add column if not exists creatine_g numeric not null default 0 check (creatine_g >= 0);
+alter table public.foods add column if not exists notes      text check (notes is null or length(notes) <= 1000);
 
 -- One name per owner (case-insensitive); standard foods share the "nil" owner.
 -- A private food may share a name with a standard food.

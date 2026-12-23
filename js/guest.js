@@ -195,7 +195,7 @@ async function mergeGuestData(authUser) {
       if (existing) { idMap.set(f.id, existing); continue; }
       idMap.set(f.id, f.id);
       newFoods.push({ id: f.id, owner_id: uid, name: f.name, calories: f.calories, protein: f.protein, carbs: f.carbs, fat: f.fat,
-        alcohol: f.alcohol, fluid_ml: f.fluid_ml, creatine_g: f.creatine_g, created_at: f.created_at });
+        alcohol: f.alcohol, fluid_ml: f.fluid_ml, creatine_g: f.creatine_g, notes: f.notes || null, created_at: f.created_at });
     }
     if (newFoods.length) await must(supa.from('foods').upsert(newFoods, { onConflict: 'id', ignoreDuplicates: true }));
     const valid = new Set([...standardIds, ...mine.map(f => f.id), ...newFoods.map(f => f.id)]);
