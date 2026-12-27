@@ -1,17 +1,22 @@
 -- =====================================================================
--- CalTal: the coach's database login (read only)
+-- CalTal: the coach's database login
 -- A Postgres login ("coach") that Spotter's coach connector uses to read
--- a user's nutrition and weight alongside their training. It can only
--- read, and only the users listed for it in coach_links.
+-- a user's nutrition and weight alongside their training, and to log food
+-- for them. It sees only the users listed for it in coach_links.
 -- Run in CalTal's Supabase SQL editor after schema.sql. Safe to re-run.
 --
 -- A Postgres login has no app user (auth.uid() is null), so the app's
--- policies don't apply to it; it gets its own read policies below:
+-- policies don't apply to it; it gets its own policies below:
 --   * log_entries (and so the daily_totals view, which is
 --     security_invoker), goals, goal_history, daily_metrics: read the linked users' rows.
+--     log_entries also: add, change, remove; an entry's food must be a
+--     standard one or that user's own.
 --     Grants are whole-table, so new columns (such as daily_metrics.waist_cm) need nothing here.
---   * Nothing else: no writes, no foods, favourites, quick adds, profiles,
---     admins or sync keys, no auth schema.
+--   * foods: read standard + linked users'; add or change the linked
+--     users' own (never the standard foods); no delete.
+--   * favourites: read and add the linked users' own.
+--   * Nothing else: no quick adds, profiles, admins or sync keys, no
+--     other writes, no auth schema.
 --
 -- Not in this file (no secrets or ids in the repo), run separately:
 --   1. Password, in a query of its own, then delete it from the editor:
@@ -34,7 +39,7 @@ begin
 end $$;
 alter role coach connection limit 3;
 alter role coach set statement_timeout = '30s';
-alter role coach set default_transaction_read_only = on;  -- belt and braces: it only reads
+alter role coach set default_transaction_read_only = on;  -- a write must ask for it (begin read write), as the food-logging tools do
 grant usage on schema public to coach;
 
 
@@ -61,12 +66,69 @@ grant select on public.coach_links to coach;
 
 
 -- ---------------------------------------------------------------------
--- Read policies for the coach: linked users' rows only.
+-- Policies for the coach: linked users' rows only.
 -- ---------------------------------------------------------------------
 drop policy if exists "coach: read log_entries" on public.log_entries;
 create policy "coach: read log_entries" on public.log_entries
   for select to coach
   using (user_id in (select l.user_id from public.coach_links l where l.role = current_user));
+
+drop policy if exists "coach: add log_entries" on public.log_entries;
+create policy "coach: add log_entries" on public.log_entries
+  for insert to coach
+  with check (
+    user_id in (select l.user_id from public.coach_links l where l.role = current_user)
+    and (food_id is null
+         or exists (select 1 from public.foods f
+                    where f.id = log_entries.food_id
+                      and (f.owner_id is null or f.owner_id = log_entries.user_id)))
+  );
+drop policy if exists "coach: change log_entries" on public.log_entries;
+create policy "coach: change log_entries" on public.log_entries
+  for update to coach
+  using (user_id in (select l.user_id from public.coach_links l where l.role = current_user))
+  with check (
+    user_id in (select l.user_id from public.coach_links l where l.role = current_user)
+    and (food_id is null
+         or exists (select 1 from public.foods f
+                    where f.id = log_entries.food_id
+                      and (f.owner_id is null or f.owner_id = log_entries.user_id)))
+  );
+drop policy if exists "coach: remove log_entries" on public.log_entries;
+create policy "coach: remove log_entries" on public.log_entries
+  for delete to coach
+  using (user_id in (select l.user_id from public.coach_links l where l.role = current_user));
+
+-- foods: standard ones are read only.
+drop policy if exists "coach: read foods" on public.foods;
+create policy "coach: read foods" on public.foods
+  for select to coach
+  using (owner_id is null
+         or owner_id in (select l.user_id from public.coach_links l where l.role = current_user));
+drop policy if exists "coach: add foods" on public.foods;
+create policy "coach: add foods" on public.foods
+  for insert to coach
+  with check (owner_id in (select l.user_id from public.coach_links l where l.role = current_user));
+drop policy if exists "coach: change foods" on public.foods;
+create policy "coach: change foods" on public.foods
+  for update to coach
+  using (owner_id in (select l.user_id from public.coach_links l where l.role = current_user))
+  with check (owner_id in (select l.user_id from public.coach_links l where l.role = current_user));
+
+-- favourites: on a standard food or that user's own.
+drop policy if exists "coach: read favourites" on public.favourites;
+create policy "coach: read favourites" on public.favourites
+  for select to coach
+  using (user_id in (select l.user_id from public.coach_links l where l.role = current_user));
+drop policy if exists "coach: add favourites" on public.favourites;
+create policy "coach: add favourites" on public.favourites
+  for insert to coach
+  with check (
+    user_id in (select l.user_id from public.coach_links l where l.role = current_user)
+    and exists (select 1 from public.foods f
+                where f.id = favourites.food_id
+                  and (f.owner_id is null or f.owner_id = favourites.user_id))
+  );
 
 drop policy if exists "coach: read goals" on public.goals;
 create policy "coach: read goals" on public.goals
@@ -86,3 +148,7 @@ create policy "coach: read daily_metrics" on public.daily_metrics
 -- daily_totals is a security_invoker view over log_entries, so the
 -- log_entries policy above decides what it shows.
 grant select on public.log_entries, public.daily_totals, public.goals, public.goal_history, public.daily_metrics to coach;
+-- Food logging. The policies above narrow these to rows.
+grant select, insert, update, delete on public.log_entries to coach;
+grant select, insert, update on public.foods to coach;
+grant select, insert on public.favourites to coach;

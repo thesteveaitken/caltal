@@ -168,9 +168,9 @@ supa.auth.onAuthStateChange((_event, session) => {
 // A tab left open overnight would otherwise keep showing yesterday as "Today". When the app comes back
 // into view: if the date has changed, a person who was on today moves to the new today (one on an
 // older day stays there, relabelled); after REFRESH_AFTER_MS hidden, the data is reloaded anyway, for
-// entries logged on another device or a weigh-in from the Shortcut. Never while a sheet is open or the
-// search screen is up (reloading entries closes it): it waits until they close.
-const REFRESH_AFTER_MS = 5 * 60 * 1000;
+// entries logged on another device or by the coach (Claude), or a weigh-in from the Shortcut. Never
+// while a sheet is open or the search screen is up (reloading entries closes it): it waits until they close.
+const REFRESH_AFTER_MS = 30 * 1000;
 let shownToday = todayStr(); // what today was when the screen was last brought up to date
 let hiddenAt = null;         // when the app was last hidden (null: not hidden since the last catch-up)
 let catchUpPending = false;
